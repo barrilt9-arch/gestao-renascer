@@ -624,40 +624,56 @@ function vEmpresa(id) {
 }
 function ultimoVu(emp, serv) { var v = null, d = ''; DB.lanc.forEach(function (l) { if (l.emp === emp && l.serv === serv && l.data >= d) { d = l.data; v = l.vu; } }); return v; }
 var fichaModo = 'um', fichaDias = 7, fichaFim = '';
-function chaveFicha(cid, emp) { return '<div class="seg" style="margin:10px 0 4px"><button type="button" data-act="ficha-modo" data-v="um" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '"' + (fichaModo === 'um' ? ' class="on"' : '') + '>Um dia</button><button type="button" data-act="ficha-modo" data-v="varios" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '"' + (fichaModo === 'varios' ? ' class="on"' : '') + '>Vários dias</button></div>'; }
+function chaveFicha(cid, emp) { return '<div class="seg" style="margin:10px 0 4px"><button type="button" data-act="ficha-modo" data-v="um" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '"' + (fichaModo === 'um' ? ' class="on"' : '') + '>Um lançamento</button><button type="button" data-act="ficha-modo" data-v="varios" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '"' + (fichaModo === 'varios' ? ' class="on"' : '') + '>Vários de uma vez</button></div>'; }
 var SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+var carrinho = null;
+function diaSemana(d) { return SEMANA[new Date(d + 'T12:00:00').getDay()]; }
 function abrirFichaMulti(cid, emp) {
   var c = colabById(cid); if (!c || !empById(emp)) return;
-  var fim = fichaFim || today(), n = fichaDias, dias = [], i, sv0 = lastServ[emp] || SERVS[0], vu0 = ultimoVu(emp, sv0);
-  for (i = n - 1; i >= 0; i--) dias.push(addD(fim, -i));
-  var ja = {}, falt = {};
-  DB.lanc.forEach(function (l) { if (l.c === cid && l.emp === emp) ja[l.data] = (ja[l.data] || 0) + l.qtd; });
-  (DB.faltas || []).forEach(function (f) { if (f.c === cid && f.emp === emp) falt[f.data] = 1; });
+  if (!carrinho || carrinho.cid !== cid || carrinho.emp !== emp) { var sv0 = lastServ[emp] || SERVS[0], v0 = ultimoVu(emp, sv0); carrinho = { cid: cid, emp: emp, itens: [], data: today(), serv: sv0, vu: v0 != null ? String(v0).replace('.', ',') : '' }; }
+  var K = carrinho, tot = 0, nL = 0;
+  K.itens.forEach(function (it) { if (!it.falta) { tot += it.total; nL++; } });
   var h = '<h3>Lançar produção</h3><div class="note ok" style="margin:8px 0 4px"><b>' + esc(c.nome) + '</b><br>' + esc(empNome(emp)) + '</div>' + chaveFicha(cid, emp);
-  h += '<form data-form="emp-lanc-multi" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '" autocomplete="off">';
-  h += '<div class="seg" style="margin-top:10px">' + [3, 5, 7, 15].map(function (d) { return '<button type="button" data-act="ficha-dias" data-v="' + d + '" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '"' + (n === d ? ' class="on"' : '') + '>' + d + ' dias</button>'; }).join('') + '</div>';
-  h += '<div class="two"><div><label>Até o dia</label><input type="date" id="fm-fim" value="' + esc(fim) + '" max="' + today() + '"></div><div><label>Função</label><select name="serv">' + SERVS.map(function (x) { return '<option' + (x === sv0 ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div></div>';
-  h += '<label>Valor por planta (R$)</label><input name="vu" inputmode="decimal" placeholder="Ex.: 0,25" value="' + (vu0 != null ? String(vu0).replace('.', ',') : '') + '">';
-  h += '<label>Plantas por dia</label><div id="fm-dias">';
-  dias.forEach(function (d) {
-    var dt = new Date(d + 'T12:00:00'), f = !!falt[d];
-    h += '<div class="fdia' + (f ? ' faltou' : '') + '" data-d="' + d + '"><div class="fd-d"><b>' + SEMANA[dt.getDay()] + '</b><span>' + fmtDs(d) + '</span></div>' +
-      '<div class="fd-q"><input class="fq" inputmode="decimal" placeholder="' + (f ? 'faltou' : 'plantas') + '"' + (f ? ' disabled' : '') + '>' + (ja[d] ? '<small>já lançado: ' + fmtQ(ja[d]) + '</small>' : '') + '</div>' +
-      '<button type="button" class="falta" data-act="ficha-falta">' + (f ? '✓ Faltou' : 'Faltou') + '</button></div>';
-  });
-  h += '</div><div class="note ok" id="fm-prev" style="margin-top:12px;font-size:15px">Total: <b>R$ 0,00</b></div>';
-  h += '<div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Aplicar</button></div></form>';
+  h += '<form data-form="cart-add" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '" autocomplete="off" class="card" style="margin:10px 0 0;padding:12px 14px">';
+  h += '<div class="two"><div><label style="margin-top:0">Dia</label><input type="date" name="data" value="' + esc(K.data) + '" max="' + today() + '" required></div><div><label style="margin-top:0">Função</label><select name="serv">' + SERVS.map(function (x) { return '<option' + (x === K.serv ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div></div>';
+  h += '<div id="ct-ja" class="hint" style="margin:6px 2px 0"></div>';
+  h += '<div class="two"><div><label>Plantas</label><input name="qtd" inputmode="decimal" placeholder="Ex.: 100"></div><div><label>Valor por planta (R$)</label><input name="vu" inputmode="decimal" placeholder="Ex.: 0,25" value="' + esc(K.vu) + '"></div></div>';
+  h += '<div class="hint" id="ct-prev" style="margin:8px 2px 0;font-weight:800">Total: R$ 0,00</div>';
+  h += '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn pri" type="submit" style="flex:2">＋ Adicionar</button><button type="button" class="btn" data-act="cart-falta" style="flex:1;color:var(--amb)">Faltou</button></div></form>';
+  h += '<h2 style="margin:16px 4px 8px">Para publicar (' + K.itens.length + ')</h2>';
+  if (!K.itens.length) h += '<div class="muted" style="font-size:13px;padding:4px 4px 8px">Nada adicionado ainda. Preencha acima e toque em “Adicionar”. Pode adicionar quantos quiser: dias, funções e valores diferentes.</div>';
+  else h += '<div style="max-height:34vh;overflow:auto">' + K.itens.map(function (it, i) {
+    return '<div class="tl" style="gap:8px"><div class="d" style="line-height:1.15"><b style="display:block;font-size:12px">' + diaSemana(it.data) + '</b>' + fmtDs(it.data) + '</div>' +
+      (it.falta ? '<div class="t"><b style="color:var(--amb)">Faltou</b></div><div class="v muted">—</div>' : '<div class="t"><b>' + esc(it.serv) + '</b><small>' + fmtQ(it.qtd) + ' pl. × ' + fmtU(it.vu) + '</small></div><div class="v pos" style="font-size:14px">' + brl(it.total) + '</div>') +
+      '<button type="button" class="ed del" data-act="cart-del" data-i="' + i + '" aria-label="Excluir">✕</button></div>';
+  }).join('') + '</div>';
+  h += '<div class="actions"><button type="button" class="btn" data-act="mclose">Fechar</button><button type="button" class="btn pri" data-act="cart-pub"' + (K.itens.length ? '' : ' disabled') + '>Publicar' + (K.itens.length ? ' (' + K.itens.length + ') · ' + brl(tot) : '') + '</button></div>';
+  if (K.itens.length) h += '<div class="hint" style="text-align:center">Se fechar sem publicar, a lista fica guardada enquanto o app estiver aberto.</div>';
   modal(h);
-  var f = $('form[data-form=emp-lanc-multi]');
-  var upd = function () {
-    var v = parseNum(f.vu.value), tq = 0, nd = 0, nf = 0;
-    f.querySelectorAll('.fdia').forEach(function (r) { if (r.classList.contains('faltou')) { nf++; return; } var q = parseNum(r.querySelector('.fq').value); if (q > 0) { tq += q; nd++; } });
-    $('#fm-prev').innerHTML = 'Total: <b>' + (v > 0 ? brl(Math.round(tq * v * 100)) : 'R$ 0,00') + '</b> · ' + fmtQ(tq) + ' plantas em ' + nd + (nd === 1 ? ' dia' : ' dias') + (nf ? ' · ' + nf + (nf > 1 ? ' faltas' : ' falta') : '');
+  var f = $('form[data-form=cart-add]');
+  var ja = function () {
+    var d = f.data.value, q = 0, fl = false;
+    DB.lanc.forEach(function (l) { if (l.c === cid && l.emp === emp && l.data === d) q += l.qtd; });
+    (DB.faltas || []).forEach(function (x) { if (x.c === cid && x.emp === emp && x.data === d) fl = true; });
+    var noCar = K.itens.filter(function (it) { return it.data === d; }).length;
+    $('#ct-ja').innerHTML = (d ? '<b>' + diaSemana(d) + '</b> ' + fmtD(d) : '') + (q ? ' · já lançado: ' + fmtQ(q) + ' plantas' : '') + (fl ? ' · marcado como falta' : '') + (noCar ? ' · ' + noCar + ' na lista abaixo' : '');
   };
-  f.addEventListener('input', upd);
-  f.serv.addEventListener('change', function () { var v = ultimoVu(emp, f.serv.value); if (v != null) { f.vu.value = String(v).replace('.', ','); upd(); } });
-  $('#fm-fim').addEventListener('change', function (e) { fichaFim = e.target.value || ''; abrirFichaMulti(cid, emp); });
-  f.upd = upd; upd();
+  var upd = function () { var q = parseNum(f.qtd.value), v = parseNum(f.vu.value); $('#ct-prev').textContent = 'Total: ' + (q > 0 && v > 0 ? brl(Math.round(q * v * 100)) : 'R$ 0,00'); };
+  f.qtd.addEventListener('input', upd); f.vu.addEventListener('input', upd); f.data.addEventListener('change', function () { K.data = f.data.value; ja(); });
+  f.serv.addEventListener('change', function () { K.serv = f.serv.value; var v = ultimoVu(emp, f.serv.value); if (v != null) { f.vu.value = String(v).replace('.', ','); upd(); } });
+  ja(); upd(); setTimeout(function () { f.qtd.focus(); }, 80);
+}
+function publicarCarrinho() {
+  var K = carrinho; if (!K || !K.itens.length) return;
+  var c = colabById(K.cid), nD = 0, tot = 0, nF = 0;
+  DB.faltas = DB.faltas || [];
+  K.itens.forEach(function (it) {
+    if (it.falta) { if (!DB.faltas.some(function (x) { return x.c === K.cid && x.emp === K.emp && x.data === it.data; })) { DB.faltas.push({ id: uid(), c: K.cid, emp: K.emp, data: it.data }); nF++; } return; }
+    DB.faltas = DB.faltas.filter(function (x) { return !(x.c === K.cid && x.emp === K.emp && x.data === it.data); });
+    var nl = mkLanc(K.cid, it.serv, it.data, it.qtd, it.vu, null, K.emp); DB.lanc.push(nl); nD++; tot += nl.total;
+  });
+  lastServ[K.emp] = K.serv; carrinho = null; save(); mclose(); render();
+  toast((c ? c.nome + ': ' : '') + nD + (nD === 1 ? ' lançamento publicado' : ' lançamentos publicados') + ' · ' + brl(tot) + (nF ? ' · ' + nF + (nF > 1 ? ' faltas' : ' falta') : ''));
 }
 function abrirFichaProd(cid, emp) {
   if (fichaModo === 'varios') return abrirFichaMulti(cid, emp);
@@ -1401,6 +1417,9 @@ document.addEventListener('click', function (e) {
       DB.lanc = DB.lanc.filter(function (x) { return x.id !== id; }); save(); render(); toast('Lançamento apagado'); voltarLancs();
     });
   }
+  else if (act === 'cart-del') { carrinho.itens.splice(parseInt(a.getAttribute('data-i'), 10), 1); abrirFichaMulti(carrinho.cid, carrinho.emp); }
+  else if (act === 'cart-falta') { var fc = a.closest('form'), dF = fc.data.value; if (!dF) { toast('Escolha o dia'); return; } carrinho.itens.push({ falta: true, data: dF }); carrinho.itens.sort(function (x, y) { return x.data < y.data ? -1 : 1; }); toast('Falta adicionada · ' + fmtDs(dF)); abrirFichaMulti(carrinho.cid, carrinho.emp); }
+  else if (act === 'cart-pub') publicarCarrinho();
   else if (act === 'ficha-modo') { fichaModo = a.getAttribute('data-v'); abrirFichaProd(id, a.getAttribute('data-emp')); }
   else if (act === 'ficha-dias') { fichaDias = parseInt(a.getAttribute('data-v'), 10); abrirFichaMulti(id, a.getAttribute('data-emp')); }
   else if (act === 'ficha-falta') { var rw = a.closest('.fdia'), on = !rw.classList.contains('faltou'), inq = rw.querySelector('.fq'); rw.classList.toggle('faltou', on); inq.disabled = on; if (on) inq.value = ''; inq.placeholder = on ? 'faltou' : 'plantas'; a.textContent = on ? '✓ Faltou' : 'Faltou'; var fm = a.closest('form'); if (fm && fm.upd) fm.upd(); }
@@ -1473,6 +1492,19 @@ document.addEventListener('submit', function (e) {
     var mot = f.obs.value.trim();
     DB.pag.push({ id: uid(), c: id, data: f.data.value || today(), valor: Math.round(vv * 100), obs: 'Vale: ' + (mot || 'adiantamento'), tipo: 'vale', emp: f.emp.value || '' });
     save(); mclose(); render(); toast('Vale registrado · ' + brl(Math.round(vv * 100)));
+    return;
+  }
+  if (k === 'cart-add') {
+    var dA = f.data.value, qA = parseNum(f.qtd.value), vA = parseNum(f.vu.value);
+    if (!dA) { toast('Escolha o dia'); return; }
+    if (!(qA > 0)) { toast('Digite a quantidade de plantas'); return; }
+    if (!(vA > 0)) { toast('Digite o valor por planta'); return; }
+    vA = Math.round(vA * 10000) / 10000;
+    carrinho.itens.push({ data: dA, serv: f.serv.value, qtd: qA, vu: vA, total: Math.round(qA * vA * 100) });
+    carrinho.itens.sort(function (x, y) { return x.data < y.data ? -1 : x.data > y.data ? 1 : 0; });
+    carrinho.data = dA; carrinho.serv = f.serv.value; carrinho.vu = f.vu.value;
+    toast('Adicionado · ' + fmtDs(dA) + ' · ' + f.serv.value + ' · ' + brl(Math.round(qA * vA * 100)));
+    abrirFichaMulti(carrinho.cid, carrinho.emp);
     return;
   }
   if (k === 'emp-lanc-multi') {
@@ -1613,7 +1645,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 25;
+var APP_VERSAO = 26;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
