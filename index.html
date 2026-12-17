@@ -806,6 +806,7 @@ function vMais() {
     (memOnly ? '<div class="note err">Este navegador não permite guardar dados. Use backup sempre.</div>' : '') + '</div>';
   var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
   h += '<h2>Instalar no celular</h2><div class="card">' + (standalone ? '<div class="note ok" style="margin:0">✓ O app está instalado neste aparelho.</div>' : (deferredPrompt ? '<button class="btn pri block" data-act="install">Instalar app</button>' : '<div class="hint" style="margin:0;line-height:1.6"><b>Android (Chrome):</b> toque nos 3 pontinhos ⋮ e em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).<br><b>iPhone (Safari):</b> toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</div>')) + '</div>';
+  h += '<button class="btn block" data-act="atualizar" style="margin-bottom:8px">Buscar atualização do app</button><div class="hint" style="margin:-2px 4px 12px;text-align:center">Versão ' + APP_VERSAO + '</div>';
   h += '<button class="btn block" data-act="logout" style="margin-bottom:8px">Sair da conta</button>';
   h += '<button class="btn block red" data-act="wipe" style="margin-top:6px">Apagar todos os dados</button>';
   $('#app').innerHTML = h;
@@ -880,6 +881,7 @@ document.addEventListener('click', function (e) {
     });
   }
   else if (act === 'seed-emps') { var nA = 0; EMPS_INICIAIS.forEach(function (x) { if (!empById(x[0]) && !empByName(x[1])) { DB.emps.push({ id: x[0], nome: x[1] }); nA++; } }); save(); render(); toast(nA ? nA + ' empresa(s) adicionada(s)' : 'As empresas já estão cadastradas'); }
+  else if (act === 'atualizar') buscarAtualizacao();
   else if (act === 'emp-per' || act === 'emp-modo') { EMPV[act === 'emp-per' ? 'per' : 'modo'] = a.getAttribute('data-v'); try { localStorage.setItem('empView', JSON.stringify(EMPV)); } catch (x) {} vEmpresa(route().id); }
   else if (act === 'emp-lanc') abrirFichaProd(id, a.getAttribute('data-emp'));
   else if (act === 'new-colab-emp') modal('<h3>Novo colaborador</h3><div class="muted">Empresa: ' + esc(empNome(a.getAttribute('data-emp'))) + '</div><form data-form="new-colab-emp" data-emp="' + esc(a.getAttribute('data-emp')) + '" autocomplete="off"><label>Nome</label><input name="nome" required><div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Salvar e lançar</button></div></form>');
@@ -1034,7 +1036,23 @@ function boot() {
   });
 }
 boot();
-if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(function () {});
+var APP_VERSAO = 10;
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
+  navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+    reg.update();
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update(); });
+  }).catch(function () {});
+}
+function buscarAtualizacao() {
+  toast('Buscando atualização…');
+  var fim = function () { location.replace(location.pathname + '?v=' + Date.now() + location.hash); };
+  if (!('serviceWorker' in navigator)) return fim();
+  navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.update().catch(function () {}); })); })
+    .then(function () { return window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : null; })
+    .then(fim, fim);
+}
 })();
 </script>
 <script type="module">
