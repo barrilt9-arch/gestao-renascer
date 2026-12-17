@@ -107,6 +107,13 @@
   .pasta.aberta{border-color:var(--g);margin-bottom:12px}
   .gaveta{padding-left:10px;border-left:2px solid var(--gl);margin-left:8px;animation:abre .2s ease}
   @keyframes abre{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+  .fdia{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .fd-d{flex:none;width:52px;text-align:center;line-height:1.1}.fd-d b{display:block;font-size:13px}.fd-d span{font-size:12px;color:var(--muted)}
+  .fd-q{flex:1;min-width:0}.fd-q small{display:block;font-size:11px;color:var(--muted);margin-top:3px}
+  .fdia .fq{padding:11px 12px}
+  .falta{flex:none;border:1px solid var(--line);background:var(--card);color:var(--muted);font:inherit;font-size:13px;font-weight:800;padding:10px 10px;border-radius:12px;cursor:pointer}
+  .fdia.faltou .falta{background:var(--ambl);color:var(--amb);border-color:var(--amb)}
+  .fdia.faltou .fq{opacity:.5}
   .seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:4px;box-shadow:var(--shadow)}
   .seg button{flex:1;min-width:0;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:800;padding:10px 4px;border-radius:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .seg button.on{background:var(--g);color:#fff}
@@ -194,7 +201,7 @@ function download(name, blob) {
 /* ================= armazenamento (IndexedDB) ================= */
 var DB, memOnly = false;
 var SERVS = ['Poda', 'Amarrio', 'Desbrota'];
-var DEFAULT = function () { return { v: 1, colabs: [], servicos: SERVS.slice(), lanc: [], pag: [], lotes: [], maps: {}, fech: [], emps: [], pend: [], cfg: { fechaDia: 6 } }; };
+var DEFAULT = function () { return { v: 1, colabs: [], servicos: SERVS.slice(), lanc: [], pag: [], lotes: [], maps: {}, fech: [], emps: [], pend: [], faltas: [], cfg: { fechaDia: 6 } }; };
 var EMPS_INICIAIS = [['frutivita', 'FRUTIVITA'], ['sunvalley', 'SUNVALLEY'], ['ebft', 'EBFT'], ['grand-valle', 'GRAND VALLE'], ['labrunier', 'LABRUNIER']];
 function idb() { return new Promise(function (res, rej) { var r = indexedDB.open('organizador-campo', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
 function load() { return idb().then(function (d) { return new Promise(function (res) { var q = d.transaction('kv').objectStore('kv').get('db'); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; }); }).catch(function () { memOnly = true; return null; }); }
@@ -206,7 +213,7 @@ function persistLocal() {
 /* ================= banco compartilhado (db) ================= */
 var RDB = null, dbMode = 'local', TAB = 't' + Math.random().toString(36).slice(2), srv = null, syncing = null, dirty = false, dbNote = '', dbReady = false, lastSig = '';
 var base = null;
-var COLS = ['colabs', 'lotes', 'fech', 'emps', 'pend'], BUCK = ['lanc', 'pag'], USER = null, denied = false, deferredPrompt = null;
+var COLS = ['colabs', 'lotes', 'fech', 'emps', 'pend', 'faltas'], BUCK = ['lanc', 'pag'], USER = null, denied = false, deferredPrompt = null;
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredPrompt = e; });
 window.addEventListener('appinstalled', function () { deferredPrompt = null; toast('App instalado!'); });
 function waitFB() { return new Promise(function (res) { if (window.FB) return res(window.FB); window.addEventListener('fb-ready', function () { res(window.FB); }, { once: true }); setTimeout(function () { res(window.FB || null); }, 20000); }); }
@@ -278,6 +285,7 @@ function applyServer() {
   var sig = JSON.stringify(srv); if (sig === lastSig && base) return; lastSig = sig;
   var arr = function (col) { return Object.keys(srv[col]).map(function (id) { return clone(srv[col][id]); }); };
   DB.colabs = arr('colabs'); DB.lanc = arr('lanc').sort(byData); DB.pag = arr('pag').sort(byData); DB.fech = arr('fech').sort(byData);
+  DB.faltas = arr('faltas').sort(byData);
   DB.pend = arr('pend').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
   DB.emps = arr('emps').sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
   DB.lotes = arr('lotes').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
@@ -291,7 +299,7 @@ function softRender() {
   var y = window.scrollY; render(); window.scrollTo(0, y);
 }
 function startDb(db) {
-  RDB = db; dbMode = 'db'; srv = { colabs: {}, lotes: {}, fech: {}, emps: {}, pend: {}, lanc: {}, pag: {}, cfg: null };
+  RDB = db; dbMode = 'db'; srv = { colabs: {}, lotes: {}, fech: {}, emps: {}, pend: {}, faltas: {}, lanc: {}, pag: {}, cfg: null };
   var need = COLS.concat(BUCK, ['cfg']), got = {}, done = false;
   return new Promise(function (resolve) {
     var finish = function () { if (done) return; done = true; resolve(); };
@@ -482,6 +490,7 @@ function vColab(id) {
   var s = saldos()[id], ev = [];
   DB.lanc.forEach(function (l) { if (l.c === id) ev.push({ t: 'l', d: l.data, o: 0, x: l }); });
   DB.pag.forEach(function (p) { if (p.c === id) ev.push({ t: 'p', d: p.data, o: 1, x: p }); });
+  (DB.faltas || []).forEach(function (f) { if (f.c === id) ev.push({ t: 'f', d: f.data, o: 2, x: f }); });
   ev.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : a.o - b.o; });
   var lim = location.hash.indexOf('todos') >= 0 ? 1e9 : 60, shown = ev.slice(0, lim);
   var h = '<div class="grid"><div class="stat big"><small>' + (s.sal < 0 ? 'Pago a mais' : 'A receber') + '</small><b>' + brl(Math.abs(s.sal)) + '</b></div>' +
@@ -497,6 +506,8 @@ function vColab(id) {
     if (e.t === 'l') {
       var l = e.x;
       h += '<div class="tl"><div class="d">' + fmtDs(l.data) + '</div><div class="t"><b>' + esc(l.serv || 'Serviço') + '</b><small>' + fmtQ(l.qtd) + ' × ' + fmtU(l.vu) + ' · ' + esc(empNome(l.emp)) + '</small></div><div class="v pos">+ ' + brl(l.total) + '</div><button class="x" data-act="lanc-edit" data-solo="1" data-id="' + esc(l.id) + '" title="Editar" style="color:var(--g)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button><button class="x" data-act="del-l" data-id="' + esc(l.id) + '" title="Apagar">×</button></div>';
+    } else if (e.t === 'f') {
+      h += '<div class="tl"><div class="d">' + fmtDs(e.x.data) + '</div><div class="t"><b style="color:var(--amb)">Faltou</b><small>' + esc(empNome(e.x.emp)) + '</small></div><div class="v muted">—</div><button class="x" data-act="del-falta" data-id="' + esc(e.x.id) + '" title="Apagar">×</button></div>';
     } else {
       var p = e.x;
       h += '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>' + (p.tipo === 'vale' ? 'Vale / adiantamento' : 'Pagamento') + (p.emp ? ' · ' + esc(empNome(p.emp)) : '') + '</b><small>' + esc(p.obs || fmtD(p.data)) + '</small></div><div class="v neg">− ' + brl(p.valor) + '</div><button class="x" data-act="del-p" data-id="' + esc(p.id) + '" title="Apagar">×</button></div>';
@@ -612,10 +623,47 @@ function vEmpresa(id) {
   var qe = $('#qe'); if (qe) qe.addEventListener('input', function () { var k = norm(qe.value); document.querySelectorAll('#lste .row').forEach(function (r) { r.style.display = !k || r.getAttribute('data-nome').indexOf(k) >= 0 ? '' : 'none'; }); });
 }
 function ultimoVu(emp, serv) { var v = null, d = ''; DB.lanc.forEach(function (l) { if (l.emp === emp && l.serv === serv && l.data >= d) { d = l.data; v = l.vu; } }); return v; }
+var fichaModo = 'um', fichaDias = 7, fichaFim = '';
+function chaveFicha(cid, emp) { return '<div class="seg" style="margin:10px 0 4px"><button type="button" data-act="ficha-modo" data-v="um" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '"' + (fichaModo === 'um' ? ' class="on"' : '') + '>Um dia</button><button type="button" data-act="ficha-modo" data-v="varios" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '"' + (fichaModo === 'varios' ? ' class="on"' : '') + '>Vários dias</button></div>'; }
+var SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+function abrirFichaMulti(cid, emp) {
+  var c = colabById(cid); if (!c || !empById(emp)) return;
+  var fim = fichaFim || today(), n = fichaDias, dias = [], i, sv0 = lastServ[emp] || SERVS[0], vu0 = ultimoVu(emp, sv0);
+  for (i = n - 1; i >= 0; i--) dias.push(addD(fim, -i));
+  var ja = {}, falt = {};
+  DB.lanc.forEach(function (l) { if (l.c === cid && l.emp === emp) ja[l.data] = (ja[l.data] || 0) + l.qtd; });
+  (DB.faltas || []).forEach(function (f) { if (f.c === cid && f.emp === emp) falt[f.data] = 1; });
+  var h = '<h3>Lançar produção</h3><div class="note ok" style="margin:8px 0 4px"><b>' + esc(c.nome) + '</b><br>' + esc(empNome(emp)) + '</div>' + chaveFicha(cid, emp);
+  h += '<form data-form="emp-lanc-multi" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '" autocomplete="off">';
+  h += '<div class="seg" style="margin-top:10px">' + [3, 5, 7, 15].map(function (d) { return '<button type="button" data-act="ficha-dias" data-v="' + d + '" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '"' + (n === d ? ' class="on"' : '') + '>' + d + ' dias</button>'; }).join('') + '</div>';
+  h += '<div class="two"><div><label>Até o dia</label><input type="date" id="fm-fim" value="' + esc(fim) + '" max="' + today() + '"></div><div><label>Função</label><select name="serv">' + SERVS.map(function (x) { return '<option' + (x === sv0 ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div></div>';
+  h += '<label>Valor por planta (R$)</label><input name="vu" inputmode="decimal" placeholder="Ex.: 0,25" value="' + (vu0 != null ? String(vu0).replace('.', ',') : '') + '">';
+  h += '<label>Plantas por dia</label><div id="fm-dias">';
+  dias.forEach(function (d) {
+    var dt = new Date(d + 'T12:00:00'), f = !!falt[d];
+    h += '<div class="fdia' + (f ? ' faltou' : '') + '" data-d="' + d + '"><div class="fd-d"><b>' + SEMANA[dt.getDay()] + '</b><span>' + fmtDs(d) + '</span></div>' +
+      '<div class="fd-q"><input class="fq" inputmode="decimal" placeholder="' + (f ? 'faltou' : 'plantas') + '"' + (f ? ' disabled' : '') + '>' + (ja[d] ? '<small>já lançado: ' + fmtQ(ja[d]) + '</small>' : '') + '</div>' +
+      '<button type="button" class="falta" data-act="ficha-falta">' + (f ? '✓ Faltou' : 'Faltou') + '</button></div>';
+  });
+  h += '</div><div class="note ok" id="fm-prev" style="margin-top:12px;font-size:15px">Total: <b>R$ 0,00</b></div>';
+  h += '<div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Aplicar</button></div></form>';
+  modal(h);
+  var f = $('form[data-form=emp-lanc-multi]');
+  var upd = function () {
+    var v = parseNum(f.vu.value), tq = 0, nd = 0, nf = 0;
+    f.querySelectorAll('.fdia').forEach(function (r) { if (r.classList.contains('faltou')) { nf++; return; } var q = parseNum(r.querySelector('.fq').value); if (q > 0) { tq += q; nd++; } });
+    $('#fm-prev').innerHTML = 'Total: <b>' + (v > 0 ? brl(Math.round(tq * v * 100)) : 'R$ 0,00') + '</b> · ' + fmtQ(tq) + ' plantas em ' + nd + (nd === 1 ? ' dia' : ' dias') + (nf ? ' · ' + nf + (nf > 1 ? ' faltas' : ' falta') : '');
+  };
+  f.addEventListener('input', upd);
+  f.serv.addEventListener('change', function () { var v = ultimoVu(emp, f.serv.value); if (v != null) { f.vu.value = String(v).replace('.', ','); upd(); } });
+  $('#fm-fim').addEventListener('change', function (e) { fichaFim = e.target.value || ''; abrirFichaMulti(cid, emp); });
+  f.upd = upd; upd();
+}
 function abrirFichaProd(cid, emp) {
+  if (fichaModo === 'varios') return abrirFichaMulti(cid, emp);
   var c = colabById(cid); if (!c || !empById(emp)) return;
   var x = empResumo(emp).list.filter(function (y) { return y.c.id === cid; })[0], sv0 = lastServ[emp] || SERVS[0], vu0 = ultimoVu(emp, sv0);
-  modal('<h3>Lançar produção</h3>' +
+  modal('<h3>Lançar produção</h3>' + chaveFicha(cid, emp) +
     '<div class="note ok" style="margin:8px 0 4px"><b>' + esc(c.nome) + '</b><br>' + esc(empNome(emp)) + (x && x.pagar > 0 ? ' · a receber aqui: <b>' + brl(x.pagar) + '</b>' : '') + '</div>' +
     '<form data-form="emp-lanc" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '" autocomplete="off">' +
     '<label>Função</label><select name="serv">' + SERVS.map(function (s) { return '<option value="' + esc(s) + '"' + (s === sv0 ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select>' +
@@ -1353,6 +1401,10 @@ document.addEventListener('click', function (e) {
       DB.lanc = DB.lanc.filter(function (x) { return x.id !== id; }); save(); render(); toast('Lançamento apagado'); voltarLancs();
     });
   }
+  else if (act === 'ficha-modo') { fichaModo = a.getAttribute('data-v'); abrirFichaProd(id, a.getAttribute('data-emp')); }
+  else if (act === 'ficha-dias') { fichaDias = parseInt(a.getAttribute('data-v'), 10); abrirFichaMulti(id, a.getAttribute('data-emp')); }
+  else if (act === 'ficha-falta') { var rw = a.closest('.fdia'), on = !rw.classList.contains('faltou'), inq = rw.querySelector('.fq'); rw.classList.toggle('faltou', on); inq.disabled = on; if (on) inq.value = ''; inq.placeholder = on ? 'faltou' : 'plantas'; a.textContent = on ? '✓ Faltou' : 'Faltou'; var fm = a.closest('form'); if (fm && fm.upd) fm.upd(); }
+  else if (act === 'del-falta') { DB.faltas = (DB.faltas || []).filter(function (x) { return x.id !== id; }); save(); render(); toast('Falta apagada'); }
   else if (act === 'emp-lanc') abrirFichaProd(id, a.getAttribute('data-emp'));
   else if (act === 'new-colab-emp') modal('<h3>Novo colaborador</h3><div class="muted">Empresa: ' + esc(empNome(a.getAttribute('data-emp'))) + '</div><form data-form="new-colab-emp" data-emp="' + esc(a.getAttribute('data-emp')) + '" autocomplete="off"><label>Nome</label><input name="nome" required><div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Salvar e lançar</button></div></form>');
   else if (act === 'emp-fech') { fEmp = id; fsel = null; location.hash = '#/semana'; }
@@ -1421,6 +1473,22 @@ document.addEventListener('submit', function (e) {
     var mot = f.obs.value.trim();
     DB.pag.push({ id: uid(), c: id, data: f.data.value || today(), valor: Math.round(vv * 100), obs: 'Vale: ' + (mot || 'adiantamento'), tipo: 'vale', emp: f.emp.value || '' });
     save(); mclose(); render(); toast('Vale registrado · ' + brl(Math.round(vv * 100)));
+    return;
+  }
+  if (k === 'emp-lanc-multi') {
+    var emM = f.getAttribute('data-emp'), svM = f.serv.value, vM = parseNum(f.vu.value), cM = colabById(id), nD = 0, totM = 0, nF = 0, nFr = 0;
+    var linhasM = Array.prototype.map.call(f.querySelectorAll('.fdia'), function (r) { return { d: r.getAttribute('data-d'), falta: r.classList.contains('faltou'), q: parseNum(r.querySelector('.fq').value) }; });
+    if (!linhasM.some(function (r) { return r.falta || r.q > 0; })) { toast('Digite as plantas de pelo menos um dia'); return; }
+    if (linhasM.some(function (r) { return !r.falta && r.q > 0; }) && !(vM > 0)) { toast('Digite o valor por planta'); return; }
+    DB.faltas = DB.faltas || [];
+    linhasM.forEach(function (r) {
+      var temF = DB.faltas.filter(function (x) { return x.c === id && x.emp === emM && x.data === r.d; })[0];
+      if (r.falta) { if (!temF) { DB.faltas.push({ id: uid(), c: id, emp: emM, data: r.d }); nF++; } return; }
+      if (temF && r.q > 0) { DB.faltas = DB.faltas.filter(function (x) { return x !== temF; }); nFr++; }
+      if (r.q > 0) { var nl2 = mkLanc(id, svM, r.d, r.q, Math.round(vM * 10000) / 10000, null, emM); DB.lanc.push(nl2); nD++; totM += nl2.total; }
+    });
+    lastServ[emM] = svM; save(); mclose(); render();
+    toast(cM.nome + ': ' + nD + (nD === 1 ? ' dia lançado' : ' dias lançados') + ' · ' + brl(totM) + (nF ? ' · ' + nF + (nF > 1 ? ' faltas' : ' falta') : ''));
     return;
   }
   if (k === 'lanc-edit') {
@@ -1545,7 +1613,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 24;
+var APP_VERSAO = 25;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
