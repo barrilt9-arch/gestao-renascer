@@ -90,6 +90,13 @@
   .radio{display:flex;gap:8px;margin-top:6px}.radio label{flex:1;margin:0;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink);border:1px solid var(--inputb);border-radius:15px;padding:12px;display:flex;gap:8px;align-items:center;font-weight:700}
   .radio input{width:auto}
   #ask .mback{z-index:90}
+  .seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:4px;box-shadow:var(--shadow)}
+  .seg button{flex:1;min-width:0;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:800;padding:10px 4px;border-radius:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .seg button.on{background:var(--g);color:#fff}
+  .seg.chave button{font-size:13.5px;padding:12px 4px}
+  .seg button.on.azul{background:#2563eb}
+  .stat.big.azul{background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 60%,#60a5fa 130%)}
+  .azul-t{color:#3b82f6}
   .btn.danger{background:linear-gradient(135deg,#dc2626,#b91c1c);border-color:transparent;color:#fff}
 </style>
 </head>
@@ -296,17 +303,30 @@ function empByName(n) { var k = norm(n); return (DB.emps || []).filter(function 
 function addEmp(nome) { var e = { id: uid(), nome: nome.trim().replace(/\s+/g, ' ').toUpperCase() }; DB.emps.push(e); return e; }
 function empsOrd() { return (DB.emps || []).slice().sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); }); }
 function empOpts(sel, primeira) { return (primeira ? '<option value="">' + esc(primeira) + '</option>' : '') + empsOrd().map(function (e) { return '<option value="' + esc(e.id) + '"' + (e.id === sel ? ' selected' : '') + '>' + esc(e.nome) + '</option>'; }).join(''); }
-/* quanto cada colaborador tem a receber numa empresa: nunca passa do saldo geral dele */
-function empResumo(emp) {
-  var G = saldos(), m = {}, tot = { prod: 0, pagar: 0, qtd: 0, mes: 0 }, mes = today().slice(0, 7);
+/* quanto cada colaborador tem a receber numa empresa (nunca passa do saldo geral dele).
+   Com período (ini): produção, plantas e pagos só do período; "a pagar" é a parte ainda não paga
+   da produção do período (os pagamentos quitam primeiro a produção mais antiga). */
+function empResumo(emp, ini) {
+  var G = saldos(), m = {}, tot = { prod: 0, pagar: 0, qtd: 0, pago: 0, mes: 0 }, mes = today().slice(0, 7);
+  var get = function (cid) { return m[cid] || (m[cid] = { c: colabById(cid), prodAll: 0, pagoAll: 0, prod: 0, qtd: 0, pago: 0, nPag: 0, ultPag: '', por: {} }); };
   DB.lanc.forEach(function (l) {
     if ((l.emp || '') !== emp) return;
-    var x = m[l.c] || (m[l.c] = { c: colabById(l.c), prod: 0, qtd: 0, pago: 0, por: {} });
-    x.prod += l.total; x.qtd += l.qtd; tot.prod += l.total; tot.qtd += l.qtd; if (l.data.slice(0, 7) === mes) tot.mes += l.total;
+    var x = get(l.c); x.prodAll += l.total; if (l.data.slice(0, 7) === mes) tot.mes += l.total;
+    if (ini && l.data < ini) return;
+    x.prod += l.total; x.qtd += l.qtd;
     var f = x.por[l.serv || 'Sem função'] || (x.por[l.serv || 'Sem função'] = { qtd: 0, total: 0 }); f.qtd += l.qtd; f.total += l.total;
   });
-  DB.pag.forEach(function (p) { if ((p.emp || '') === emp && m[p.c]) m[p.c].pago += p.valor; });
-  var list = Object.keys(m).map(function (k) { var x = m[k]; var g = G[k] ? Math.max(0, G[k].sal) : 0; x.pagar = Math.min(Math.max(0, x.prod - x.pago), g); tot.pagar += x.pagar; return x; }).filter(function (x) { return x.c; });
+  DB.pag.forEach(function (p) {
+    if ((p.emp || '') !== emp) return;
+    var x = get(p.c); x.pagoAll += p.valor;
+    if (ini && p.data < ini) return;
+    x.pago += p.valor; x.nPag++; if (p.data > x.ultPag) x.ultPag = p.data;
+  });
+  var list = Object.keys(m).map(function (k) {
+    var x = m[k], g = G[k] ? Math.max(0, G[k].sal) : 0, pend = Math.min(Math.max(0, x.prodAll - x.pagoAll), g);
+    x.pagarAll = pend; x.pagar = ini ? Math.min(pend, x.prod) : pend;
+    tot.prod += x.prod; tot.qtd += x.qtd; tot.pagar += x.pagar; tot.pago += x.pago; return x;
+  }).filter(function (x) { return x.c; });
   list.sort(function (a, b) { return b.pagar - a.pagar || a.c.nome.localeCompare(b.c.nome, 'pt-BR'); });
   return { list: list, tot: tot };
 }
@@ -477,36 +497,57 @@ function vEmpresas() {
   h += '<div class="hint" style="margin:10px 4px">O valor à direita é quanto falta pagar aos colaboradores pelo trabalho em cada empresa.</div>';
   $('#app').innerHTML = h;
 }
+var EMPV = { per: '7', modo: 'pagar' };
+try { var _ev = JSON.parse(localStorage.getItem('empView') || 'null'); if (_ev) EMPV = _ev; } catch (x) {}
+var PERIODOS = [['7', '7 dias'], ['15', '15 dias'], ['mes', 'Mês'], ['tudo', 'Tudo']];
+function iniPeriodo(per) {
+  if (per === '7') return addD(today(), -6);
+  if (per === '15') return addD(today(), -14);
+  if (per === 'mes') return today().slice(0, 8) + '01';
+  return '';
+}
 function vEmpresa(id) {
   var semEmp = id === 'sem-empresa', e = semEmp ? { id: '', nome: 'Sem empresa' } : empById(id);
   if (!e) { location.hash = '#/empresas'; return; }
   setTop(e.nome, '#/empresas');
-  var R = empResumo(e.id), aReceber = R.list.filter(function (x) { return x.pagar > 0; }).length;
-  var h = '<div class="grid"><div class="stat big"><small>A pagar nesta empresa</small><b>' + brl(R.tot.pagar) + '</b></div>' +
-    '<div class="stat"><small>Produzido (total)</small><b>' + brl(R.tot.prod) + '</b></div><div class="stat"><small>Produzido no mês</small><b>' + brl(R.tot.mes) + '</b></div>' +
-    '<div class="stat"><small>Plantas (total)</small><b>' + fmtQ(R.tot.qtd) + '</b></div><div class="stat"><small>Colaboradores a receber</small><b>' + aReceber + '</b></div></div>';
+  var ini = iniPeriodo(EMPV.per), pago = EMPV.modo === 'pago', R = empResumo(e.id, ini);
+  var nomePer = { '7': 'nos últimos 7 dias', '15': 'nos últimos 15 dias', mes: 'neste mês', tudo: 'desde o início' }[EMPV.per];
+  var h = '<div class="seg" style="margin-bottom:10px">' + PERIODOS.map(function (p) { return '<button type="button" data-act="emp-per" data-v="' + p[0] + '"' + (EMPV.per === p[0] ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div>';
+  h += '<div class="seg chave" style="margin-bottom:14px"><button type="button" data-act="emp-modo" data-v="pagar"' + (!pago ? ' class="on"' : '') + '>A pagar · ' + brl(R.tot.pagar) + '</button><button type="button" data-act="emp-modo" data-v="pago"' + (pago ? ' class="on azul"' : '') + '>Pago · ' + brl(R.tot.pago) + '</button></div>';
+  h += '<div class="grid"><div class="stat big' + (pago ? ' azul' : '') + '"><small>' + (pago ? 'Pago ' : 'A pagar ') + nomePer + '</small><b>' + brl(pago ? R.tot.pago : R.tot.pagar) + '</b></div>' +
+    '<div class="stat"><small>Produzido</small><b>' + brl(R.tot.prod) + '</b></div><div class="stat"><small>Plantas</small><b>' + fmtQ(R.tot.qtd) + '</b></div></div>';
   if (!semEmp) h += '<div style="display:flex;gap:10px;margin-bottom:6px"><button class="btn pri" style="flex:1" data-act="emp-fech" data-id="' + esc(e.id) + '">Fechamento desta empresa</button><a class="btn" href="#/lancar?emp=' + esc(e.id) + '">＋ Lançar</a></div>';
   var porId = {}; R.list.forEach(function (x) { porId[x.c.id] = x; });
-  var todos = semEmp ? R.list.map(function (x) { return x.c; }) : DB.colabs.slice();
-  todos.sort(function (a, b) { var pa = (porId[a.id] || {}).pagar || 0, pb = (porId[b.id] || {}).pagar || 0; return (pb > 0) - (pa > 0) || a.nome.localeCompare(b.nome, 'pt-BR'); });
-  h += '<h2>Colaboradores</h2>';
-  if (!semEmp) h += '<div class="hint" style="margin:-4px 4px 10px">Toque em um colaborador para lançar a produção dele nesta empresa.</div>';
-  if (todos.length > 6) h += '<input class="search" id="qe" placeholder="Buscar colaborador…">';
-  if (!todos.length) h += '<div class="card empty"><b>Nenhum colaborador cadastrado</b>Toque em “Novo colaborador” para começar.</div>';
-  h += '<div id="lste">';
-  todos.forEach(function (c) {
-    var x = porId[c.id], det = x ? Object.keys(x.por).map(function (f) { return esc(f) + ': ' + fmtQ(x.por[f].qtd) + ' pl. · ' + brl(x.por[f].total); }).join('<br>') + (x.pago ? '<br>Já pago nesta empresa: ' + brl(x.pago) : '') : 'Sem produção nesta empresa';
-    var val = x && x.pagar > 0 ? '<div class="v pos">' + brl(x.pagar) + '</div>' : '<div class="v muted">' + (x ? 'Pago' : '—') + '</div>';
-    if (semEmp) h += '<a class="row" data-nome="' + esc(norm(c.nome)) + '" href="#/colab/' + esc(c.id) + '" style="align-items:flex-start"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><small>' + det + '</small></div>' + val + '</a>';
-    else h += '<div class="row" role="button" tabindex="0" data-nome="' + esc(norm(c.nome)) + '" data-act="emp-lanc" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" style="align-items:flex-start;cursor:pointer"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><small>' + det + '</small></div>' + val + '</div>';
-  });
-  h += '</div>';
-  if (!semEmp) h += '<button class="btn block" data-act="new-colab-emp" data-emp="' + esc(e.id) + '" style="margin-top:4px">＋ Novo colaborador</button>';
+  if (pago) {
+    var pg = R.list.filter(function (x) { return x.pago > 0; }).sort(function (a, b) { return b.pago - a.pago; });
+    h += '<h2>Quem já recebeu ' + nomePer + '</h2>';
+    if (!pg.length) h += '<div class="card empty"><b>Nenhum pagamento ' + nomePer + '</b>Os pagamentos feitos pelo fechamento desta empresa aparecem aqui.</div>';
+    pg.forEach(function (x) {
+      h += '<a class="row" href="#/colab/' + esc(x.c.id) + '"><div class="av">' + esc(initials(x.c.nome)) + '</div><div class="t"><b>' + esc(x.c.nome) + '</b><small>' + x.nPag + (x.nPag > 1 ? ' pagamentos' : ' pagamento') + ' · último em ' + fmtD(x.ultPag) + (x.pagar > 0 ? ' · ainda a receber ' + brl(x.pagar) : '') + '</small></div><div class="v azul-t">' + brl(x.pago) + '</div></a>';
+    });
+  } else {
+    var todos = semEmp ? R.list.map(function (x) { return x.c; }) : DB.colabs.slice();
+    todos.sort(function (a, b) { var pa = (porId[a.id] || {}).pagar || 0, pb = (porId[b.id] || {}).pagar || 0; return (pb > 0) - (pa > 0) || pb - pa || a.nome.localeCompare(b.nome, 'pt-BR'); });
+    h += '<h2>Colaboradores</h2>';
+    if (!semEmp) h += '<div class="hint" style="margin:-4px 4px 10px">Toque em um colaborador para lançar a produção dele nesta empresa.</div>';
+    if (todos.length > 6) h += '<input class="search" id="qe" placeholder="Buscar colaborador…">';
+    if (!todos.length) h += '<div class="card empty"><b>Nenhum colaborador cadastrado</b>Toque em “Novo colaborador” para começar.</div>';
+    h += '<div id="lste">';
+    todos.forEach(function (c) {
+      var x = porId[c.id], tem = x && (x.prod > 0 || x.pagar > 0);
+      var det = tem ? Object.keys(x.por).map(function (f) { return esc(f) + ': ' + fmtQ(x.por[f].qtd) + ' pl. · ' + brl(x.por[f].total); }).join('<br>') : 'Sem produção ' + nomePer;
+      if (tem && ini && x.pagarAll > x.pagar) det += (det ? '<br>' : '') + 'Pendente de antes: ' + brl(x.pagarAll - x.pagar);
+      var val = x && x.pagar > 0 ? '<div class="v pos">' + brl(x.pagar) + '</div>' : '<div class="v muted">' + (x && x.prod > 0 ? 'Pago' : '—') + '</div>';
+      if (semEmp) h += '<a class="row" data-nome="' + esc(norm(c.nome)) + '" href="#/colab/' + esc(c.id) + '" style="align-items:flex-start"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><small>' + det + '</small></div>' + val + '</a>';
+      else h += '<div class="row" role="button" tabindex="0" data-nome="' + esc(norm(c.nome)) + '" data-act="emp-lanc" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" style="align-items:flex-start;cursor:pointer"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><small>' + det + '</small></div>' + val + '</div>';
+    });
+    h += '</div>';
+    if (!semEmp) h += '<button class="btn block" data-act="new-colab-emp" data-emp="' + esc(e.id) + '" style="margin-top:4px">＋ Novo colaborador</button>';
+  }
   if (!semEmp) h += '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn sm" data-act="rename-emp" data-id="' + esc(e.id) + '">Renomear</button><button class="btn sm red" data-act="del-emp" data-id="' + esc(e.id) + '">Excluir empresa</button></div>';
   $('#app').innerHTML = h;
   var qe = $('#qe'); if (qe) qe.addEventListener('input', function () { var k = norm(qe.value); document.querySelectorAll('#lste .row').forEach(function (r) { r.style.display = !k || r.getAttribute('data-nome').indexOf(k) >= 0 ? '' : 'none'; }); });
 }
-
 function ultimoVu(emp, serv) { var v = null, d = ''; DB.lanc.forEach(function (l) { if (l.emp === emp && l.serv === serv && l.data >= d) { d = l.data; v = l.vu; } }); return v; }
 function abrirFichaProd(cid, emp) {
   var c = colabById(cid); if (!c || !empById(emp)) return;
@@ -839,6 +880,7 @@ document.addEventListener('click', function (e) {
     });
   }
   else if (act === 'seed-emps') { var nA = 0; EMPS_INICIAIS.forEach(function (x) { if (!empById(x[0]) && !empByName(x[1])) { DB.emps.push({ id: x[0], nome: x[1] }); nA++; } }); save(); render(); toast(nA ? nA + ' empresa(s) adicionada(s)' : 'As empresas já estão cadastradas'); }
+  else if (act === 'emp-per' || act === 'emp-modo') { EMPV[act === 'emp-per' ? 'per' : 'modo'] = a.getAttribute('data-v'); try { localStorage.setItem('empView', JSON.stringify(EMPV)); } catch (x) {} vEmpresa(route().id); }
   else if (act === 'emp-lanc') abrirFichaProd(id, a.getAttribute('data-emp'));
   else if (act === 'new-colab-emp') modal('<h3>Novo colaborador</h3><div class="muted">Empresa: ' + esc(empNome(a.getAttribute('data-emp'))) + '</div><form data-form="new-colab-emp" data-emp="' + esc(a.getAttribute('data-emp')) + '" autocomplete="off"><label>Nome</label><input name="nome" required><div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Salvar e lançar</button></div></form>');
   else if (act === 'emp-fech') { fEmp = id; fsel = null; location.hash = '#/semana'; }
