@@ -311,7 +311,7 @@ function loadDemo() {
 function temaIcon() { return document.documentElement.dataset.theme === 'dark' ? '☀' : '☾'; }
 function setTop(title, back) {
   var t = back ? esc(title) : 'Gestão <em>Renascer</em>';
-  $('#top').innerHTML = (back ? '<a class="back" href="' + back + '">‹</a>' : '<div class="logo">🍇</div>') + '<h1>' + t + '</h1><button class="theme" data-act="theme" aria-label="Alternar tema escuro e claro">' + temaIcon() + '</button>';
+  $('#top').innerHTML = (back ? '<a class="back" href="' + back + '">‹</a>' : '<img class="logo" src="icon-192.png" alt="" style="padding:0;object-fit:cover">') + '<h1>' + t + '</h1><button class="theme" data-act="theme" aria-label="Alternar tema escuro e claro">' + temaIcon() + '</button>';
 }
 function modal(html) { var m = $('#modal'); m.innerHTML = '<div class="mback"><div class="mbox">' + html + '</div></div>'; m.hidden = false; var f = m.querySelector('input,select'); if (f && f.type !== 'date') setTimeout(function () { f.focus(); }, 50); }
 function ask(msg, okLabel, danger) {
