@@ -735,14 +735,21 @@ function vImportar() {
   setTop('Importar planilha');
   if (!imp) imp = { step: 'pick' };
   if (imp.step === 'pick') {
-    $('#app').innerHTML = htmlPendencias() + (DB.pend && DB.pend.length ? '<h2>Nova planilha</h2>' : '') + '<div class="drop" id="drop"><div style="font-size:34px">⇪</div><b style="display:block;font-size:17px;margin:8px 0 4px">Envie a planilha do dia</b><div class="muted" style="font-size:13px;margin-bottom:16px">Excel (.xlsx, .xls) ou CSV</div><label class="btn pri" style="margin:0;text-transform:none;letter-spacing:0;font-size:15px;color:#fff">Escolher arquivo<input type="file" id="file" accept=".xlsx,.xls,.csv,.txt" hidden></label></div>' +
+    $('#app').innerHTML = htmlPendencias() + (DB.pend && DB.pend.length ? '<h2>Nova importação</h2>' : '') +
+      '<div class="grid" style="grid-template-columns:1fr 1fr;margin-bottom:12px"><label class="card" style="margin:0;cursor:pointer;text-align:center;text-transform:none;letter-spacing:0;color:var(--ink);font-size:14px;padding:16px 10px"><div style="font-size:30px">📷</div><b style="display:block;font-size:15px;margin-top:4px">Foto ou print</b><span class="muted" style="font-size:12px">WhatsApp, bloco de notas, papel</span><input type="file" id="fimg" accept="image/*" hidden></label>' +
+      '<button type="button" class="card" data-act="imp-colar" style="margin:0;cursor:pointer;text-align:center;color:var(--ink);font:inherit;font-size:14px;padding:16px 10px;border:1px solid var(--line)"><div style="font-size:30px">📋</div><b style="display:block;font-size:15px;margin-top:4px">Colar texto</b><span class="muted" style="font-size:12px">copiado do WhatsApp ou notas</span></button></div>' +
+      '<div class="drop" id="drop"><div style="font-size:34px">⇪</div><b style="display:block;font-size:17px;margin:8px 0 4px">Planilha do dia</b><div class="muted" style="font-size:13px;margin-bottom:16px">Excel (.xlsx, .xls) ou CSV</div><label class="btn pri" style="margin:0;text-transform:none;letter-spacing:0;font-size:15px;color:#fff">Escolher arquivo<input type="file" id="file" accept=".xlsx,.xls,.csv,.txt" hidden></label></div>' +
       '<div class="card" style="margin-top:14px"><b>Como a planilha deve ser</b><p class="muted" style="margin:6px 0 0;font-size:13px;line-height:1.5">Uma linha por colaborador, com pelo menos: <b>nome</b>, <b>quantidade</b> (plantas) e <b>valor</b> (por planta ou total da linha). <b>Função</b> (Poda, Amarrio ou Desbrota) e <b>data</b> podem vir em colunas ou você escolhe uma vez na próxima tela. O app lembra como você mapeou as colunas.</p></div>';
     var drop = $('#drop');
     $('#file').addEventListener('change', function (e) { if (e.target.files[0]) readFile(e.target.files[0]); });
+    $('#fimg').addEventListener('change', function (e) { if (e.target.files[0]) lerImagem(e.target.files[0]); });
     ['dragover', 'dragenter'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('on'); }); });
     ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('on'); }); });
     drop.addEventListener('drop', function (e) { if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
   } else if (imp.step === 'config') drawConfig();
+  else if (imp.step === 'ocr') drawOcr();
+  else if (imp.step === 'texto') drawTexto();
+  else if (imp.step === 'grade') drawGrade();
   else if (imp.step === 'review') drawReview();
 }
 function readFile(file) {
@@ -911,10 +918,123 @@ function confirmImport() {
     DB.pend.push({ id: uid(), nome: it.nome, emp: imp.emp, serv: it.serv, data: it.data, qtd: it.qtd, vu: it.vu, total: it.total, lote: loteId, arquivo: imp.file, em: agora }); nP++;
   });
   DB.lotes.push({ id: loteId, arquivo: imp.file, em: agora, n: nOk, total: tOk, hash: b.hash, emp: imp.emp, pend: nP });
-  DB.maps[hash(headers().map(norm).join('|'))] = { map: imp.map, mode: imp.mode };
+  if (imp.wb) DB.maps[hash(headers().map(norm).join('|'))] = { map: imp.map, mode: imp.mode };
   save(); imp = null;
   toast('Importado: ' + nOk + ' linhas · ' + brl(tOk) + (nP ? ' · ' + nP + ' pendente(s)' : '') + (novos ? ' · ' + novos + ' novo(s)' : ''));
   if (nP) { location.hash = '#/importar'; render(); } else location.hash = '#/';
+}
+
+/* ---------- Importar por imagem ou texto ---------- */
+function novoImpTexto(nomeArq) {
+  return { step: 'texto', fonte: 'texto', file: nomeArq, texto: '', emp: lastEmp && empById(lastEmp) ? lastEmp : '', pServ: lastServ._imp || SERVS[0], pData: today(), pVu: '', res: {}, rows: [] };
+}
+function carregarOcr() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  return new Promise(function (res, rej) { var sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; sc.onload = function () { res(window.Tesseract); }; sc.onerror = function () { rej(new Error('sem internet')); }; document.head.appendChild(sc); });
+}
+function lerImagem(file) {
+  imp = novoImpTexto('Imagem ' + fmtD(today()));
+  imp.step = 'ocr'; imp.prog = 0; imp.img = URL.createObjectURL(file); imp.msg = 'Preparando a leitura…'; render();
+  var worker;
+  carregarOcr().then(function (T) {
+    imp.msg = 'Baixando o leitor (só na primeira vez)…'; drawOcr();
+    return T.createWorker('por', 1, { logger: function (m) { if (imp && imp.step === 'ocr' && m.status === 'recognizing text') { imp.prog = Math.round(m.progress * 100); imp.msg = 'Lendo a imagem… ' + imp.prog + '%'; drawOcr(); } } });
+  }).then(function (w) { worker = w; return w.recognize(file); }).then(function (r) {
+    if (worker) worker.terminate();
+    if (!imp || imp.step !== 'ocr') return;
+    imp.texto = (r && r.data && r.data.text || '').replace(/[ \t]+\n/g, '\n').trim();
+    if (!imp.texto) { toast('Não consegui ler texto nessa imagem. Tente um print mais nítido ou cole o texto.'); imp.step = 'texto'; render(); return; }
+    imp.step = 'texto'; render(); toast('Imagem lida! Confira o texto e toque em “Ler linhas”.');
+  }).catch(function (e) { if (worker) worker.terminate(); if (!imp) return; imp.step = 'texto'; render(); toast('Não consegui ler a imagem (' + (e && e.message || 'erro') + '). Você pode colar o texto.'); });
+}
+function drawOcr() {
+  if (route().name !== 'importar') return;
+  $('#app').innerHTML = '<div class="card" style="text-align:center"><img src="' + esc(imp.img || '') + '" alt="" style="max-width:100%;max-height:40vh;border-radius:14px;margin-bottom:14px"><b style="display:block;font-size:16px">' + esc(imp.msg || 'Lendo…') + '</b>' +
+    '<div style="height:10px;border-radius:99px;background:var(--gl);margin:14px 0 6px;overflow:hidden"><div style="height:100%;width:' + (imp.prog || 3) + '%;background:var(--g);transition:width .3s"></div></div><div class="hint">Isso acontece no próprio celular. Pode levar alguns segundos.</div></div>' +
+    '<button class="btn block" data-act="imp-reset">Cancelar</button>';
+}
+function paramsTexto() {
+  return '<div class="card"><label style="margin-top:0">Empresa onde foi o trabalho</label><select id="t-emp">' + empOpts(imp.emp, 'Escolha a empresa…') + '</select>' +
+    '<div class="two"><div><label>Função (padrão)</label><select id="t-serv">' + SERVS.map(function (x) { return '<option' + (x === imp.pServ ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div>' +
+    '<div><label>Data</label><input type="date" id="t-data" value="' + esc(imp.pData) + '"></div></div>' +
+    '<label>Valor por planta padrão (R$)</label><input id="t-vu" inputmode="decimal" placeholder="Ex.: 0,25 (usado quando a linha não traz o valor)" value="' + esc(imp.pVu) + '">' +
+    '<div class="hint">Se a linha tiver “poda”, “amarrio” ou “desbrota” escrito, o app usa essa função para ela.</div></div>';
+}
+function lerParams() {
+  var e = $('#t-emp'); if (e) imp.emp = e.value;
+  var sv = $('#t-serv'); if (sv) imp.pServ = sv.value;
+  var dt = $('#t-data'); if (dt) imp.pData = dt.value || today();
+  var vu = $('#t-vu'); if (vu) imp.pVu = vu.value.trim();
+  if (imp.emp) lastEmp = imp.emp; lastServ._imp = imp.pServ;
+}
+function drawTexto() {
+  var h = (imp.img ? '<div class="card" style="text-align:center;padding:10px"><img src="' + esc(imp.img) + '" alt="" style="max-width:100%;max-height:28vh;border-radius:12px"></div>' : '');
+  h += paramsTexto();
+  h += '<div class="card"><label style="margin-top:0">' + (imp.img ? 'Texto lido da imagem (pode corrigir)' : 'Cole aqui o texto') + '</label><textarea id="t-txt" style="min-height:200px;font-family:ui-monospace,Menlo,monospace;font-size:14px" placeholder="Um colaborador por linha. Exemplos:\nPEDRO RENAN 120 0,25\nElto Marques - 80 plantas x 0,30\nOdair Antonio poda 100">' + esc(imp.texto) + '</textarea>' +
+    '<div class="hint">Uma linha por colaborador: nome, quantidade de plantas e, se tiver, o valor por planta.</div></div>';
+  h += '<div class="actions"><button class="btn" data-act="imp-reset">Cancelar</button><button class="btn pri" data-act="txt-ler">Ler linhas</button></div>';
+  $('#app').innerHTML = h;
+}
+function parseTexto(txt, vuPad, servPad, dataPad) {
+  var rows = [], dataAtual = dataPad, servAtual = servPad;
+  String(txt || '').split(/\r?\n/).forEach(function (ln) {
+    var l = ln.replace(/R\$\s*/gi, ' ').replace(/[|•·*_=:;]+/g, ' ').trim(); if (!l) return;
+    var serv = '', data = '';
+    l.split(/\s+/).forEach(function (w) { var f = servFix(w); if (f && !serv) serv = f; });
+    var md = l.match(/\b(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?\b/);
+    if (md) { var y = md[3] ? (md[3].length === 2 ? '20' + md[3] : md[3]) : today().slice(0, 4); data = y + '-' + p2(md[2]) + '-' + p2(md[1]); l = l.replace(md[0], ' '); }
+    var nums = (l.match(/\d+(?:[.,]\d+)?/g) || []).map(function (x) { return { t: x, v: parseNum(x), dec: /[.,]\d/.test(x) }; }).filter(function (x) { return !isNaN(x.v); });
+    var nome = l.replace(/\d+(?:[.,]\d+)?/g, ' ').replace(/\b(plantas?|pl|pes|p[eé]s|x|vezes|por|cada|total|reais|rs|centavos?|ct|cts|un|und|poda|podas|amarrio|amarra[cç][aã]o|desbrota|disbrota|brota)\b/gi, ' ').replace(/[^A-Za-zÀ-ÿ' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (nome.length < 3 || !nums.length) { if (data) dataAtual = data; if (serv) servAtual = serv; return; }
+    var vu = nums.filter(function (x) { return x.dec && x.v > 0 && x.v < 10; })[0];
+    var qtd = nums.filter(function (x) { return x !== vu && x.v >= 1; })[0];
+    if (!qtd && vu && nums.length === 1) { qtd = vu; vu = null; }
+    rows.push({ nome: nome.toUpperCase(), serv: serv || servAtual, qtd: qtd ? String(qtd.v).replace('.', ',') : '', vu: vu ? vu.t.replace('.', ',') : vuPad, data: data || dataAtual });
+  });
+  return rows;
+}
+function lerLinhasTexto() {
+  lerParams(); var t = $('#t-txt'); imp.texto = t ? t.value : imp.texto;
+  if (!imp.emp) { toast('Escolha a empresa'); return; }
+  imp.rows = parseTexto(imp.texto, imp.pVu, imp.pServ, imp.pData);
+  if (!imp.rows.length) { toast('Não achei linhas com nome e quantidade. Confira o texto.'); return; }
+  imp.step = 'grade'; render(); window.scrollTo(0, 0);
+}
+function gradeLer() {
+  document.querySelectorAll('#grade .card[data-i]').forEach(function (tr) {
+    var i = parseInt(tr.getAttribute('data-i'), 10), r = imp.rows[i]; if (!r) return;
+    r.nome = tr.querySelector('[name=nome]').value.trim(); r.serv = tr.querySelector('[name=serv]').value; r.qtd = tr.querySelector('[name=qtd]').value.trim(); r.vu = tr.querySelector('[name=vu]').value.trim(); r.data = tr.querySelector('[name=data]').value;
+  });
+}
+function drawGrade() {
+  var tot = 0, h = '<div class="note ok">Empresa: <b>' + esc(empNome(imp.emp)) + '</b> · confira cada linha. Toque nos campos para corrigir.</div><div id="grade">';
+  imp.rows.forEach(function (r, i) {
+    var q = parseNum(r.qtd), v = parseNum(r.vu), ok = r.nome && q > 0 && v > 0, t = ok ? Math.round(q * v * 100) : 0; tot += t;
+    h += '<div class="card" data-i="' + i + '" style="padding:12px 14px;' + (ok ? '' : 'border-color:var(--amb)') + '">' +
+      '<div style="display:flex;gap:8px;align-items:center"><input name="nome" value="' + esc(r.nome) + '" placeholder="Nome do colaborador" style="font-weight:800"><button type="button" class="ed del" data-act="g-del" data-i="' + i + '" aria-label="Remover linha">✕</button></div>' +
+      '<div class="two" style="margin-top:8px"><select name="serv">' + SERVS.map(function (x) { return '<option' + (x === r.serv ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select><input name="data" type="date" value="' + esc(r.data) + '"></div>' +
+      '<div class="two" style="margin-top:8px"><div><label style="margin-top:0">Plantas</label><input name="qtd" inputmode="decimal" value="' + esc(r.qtd) + '" placeholder="Qtd"></div><div><label style="margin-top:0">Valor por planta</label><input name="vu" inputmode="decimal" value="' + esc(r.vu) + '" placeholder="0,25"></div></div>' +
+      '<div class="hint g-tot" style="margin-top:8px;font-weight:800;color:' + (ok ? 'var(--g)' : 'var(--amb)') + '">' + (ok ? 'Total: ' + brl(t) : 'Falta preencher nome, plantas ou valor') + '</div></div>';
+  });
+  h += '</div><button class="btn block" data-act="g-add" style="margin-bottom:12px">＋ Adicionar linha</button>';
+  h += '<div class="card" style="font-size:15px"><b>' + imp.rows.length + ' linhas · Total: <span id="g-total">' + brl(tot) + '</span></b></div>';
+  h += '<div class="actions"><button class="btn" data-act="txt-voltar">Voltar ao texto</button><button class="btn pri" data-act="g-continuar">Continuar</button></div>';
+  $('#app').innerHTML = h;
+  document.querySelectorAll('#grade input, #grade select').forEach(function (el) { el.addEventListener('input', function () {
+    gradeLer(); var soma = 0;
+    document.querySelectorAll('#grade .card[data-i]').forEach(function (tr) { var r = imp.rows[parseInt(tr.getAttribute('data-i'), 10)], q = parseNum(r.qtd), v = parseNum(r.vu), ok = r.nome && q > 0 && v > 0, t = ok ? Math.round(q * v * 100) : 0; soma += t; var g = tr.querySelector('.g-tot'); g.textContent = ok ? 'Total: ' + brl(t) : 'Falta preencher nome, plantas ou valor'; g.style.color = ok ? 'var(--g)' : 'var(--amb)'; tr.style.borderColor = ok ? '' : 'var(--amb)'; });
+    $('#g-total').textContent = brl(soma);
+  }); });
+}
+function gradeContinuar() {
+  gradeLer();
+  var items = [], ruins = 0;
+  imp.rows.forEach(function (r) { var q = parseNum(r.qtd), v = parseNum(r.vu); if (!r.nome || !(q > 0) || !(v > 0) || !r.data) { ruins++; return; } items.push({ nome: r.nome.replace(/\s+/g, ' ').trim(), serv: r.serv, data: r.data, qtd: q, vu: Math.round(v * 10000) / 10000, total: Math.round(q * v * 100) }); });
+  if (ruins) { toast(ruins + ' linha(s) incompleta(s). Corrija ou remova (✕).'); return; }
+  if (!items.length) { toast('Nenhuma linha para importar'); return; }
+  imp.built = { items: items, erros: [] };
+  imp.built.hash = hash(items.map(function (i) { return [norm(i.nome), i.serv, i.data, i.qtd, i.vu].join('~'); }).join('|'));
+  imp.res = {}; imp.step = 'review'; render(); window.scrollTo(0, 0);
 }
 
 /* ---------- Pendências de importação ---------- */
@@ -1117,7 +1237,13 @@ document.addEventListener('click', function (e) {
   else if (act === 'fech-undo') fechUndo(id);
   else if (act === 'imp-reset') { imp = null; render(); }
   else if (act === 'imp-continue') { imp.built = buildItems(); imp.built.hash = hash(imp.built.items.map(function (i) { return [norm(i.nome), i.serv, i.data, i.qtd, i.vu].join('~'); }).join('|')); imp.res = {}; imp.step = 'review'; render(); window.scrollTo(0, 0); }
-  else if (act === 'imp-back') { imp.step = 'config'; render(); }
+  else if (act === 'imp-back') { imp.step = imp.fonte === 'texto' ? 'grade' : 'config'; render(); }
+  else if (act === 'imp-colar') { imp = novoImpTexto('Texto colado'); render(); }
+  else if (act === 'txt-ler') lerLinhasTexto();
+  else if (act === 'txt-voltar') { imp.step = 'texto'; render(); }
+  else if (act === 'g-add') { gradeLer(); imp.rows.push({ nome: '', serv: imp.pServ, qtd: '', vu: imp.pVu }); drawGrade(); }
+  else if (act === 'g-del') { gradeLer(); imp.rows.splice(parseInt(a.getAttribute('data-i'), 10), 1); drawGrade(); }
+  else if (act === 'g-continuar') gradeContinuar();
   else if (act === 'imp-confirm') confirmImport();
   else if (act === 'del-serv') { DB.servicos.splice(parseInt(a.getAttribute('data-i'), 10), 1); save(); render(); }
   else if (act === 'del-lote') {
@@ -1277,7 +1403,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 18;
+var APP_VERSAO = 19;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
