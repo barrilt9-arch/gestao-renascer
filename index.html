@@ -382,18 +382,19 @@ function vHome() {
   DB.lanc.forEach(function (l) { if (!ini || l.data >= ini) prod += l.total; });
   DB.pag.forEach(function (p) { if (!ini || p.data >= ini) pago += p.valor; });
   DB.colabs.forEach(function (c) { var s = S[c.id]; if (s.sal > 0) aPagar += s.sal; else if (s.sal < 0) adiant += -s.sal; });
-  var E = htmlEmpresas(ini), total = ini ? E.soma : aPagar;
+  var modoPago = EMPV.modo === 'pago', E = htmlEmpresas(ini, modoPago), total = ini ? E.soma : aPagar;
   var h = '<div class="seg" style="margin-bottom:12px">' + PERIODOS.map(function (p) { return '<button type="button" data-act="emp-per" data-v="' + p[0] + '"' + (per === p[0] ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div>';
-  h += '<div class="grid"><div class="stat big"><small>A pagar ' + (nomePer ? nomePer + ' ' : '') + '· todas as empresas</small><b>' + brl(total) + '</b></div>' +
+  h += '<div class="seg chave" style="margin-bottom:14px"><button type="button" data-act="emp-modo" data-v="pagar"' + (!modoPago ? ' class="on"' : '') + '>A pagar · ' + brl(total) + '</button><button type="button" data-act="emp-modo" data-v="pago"' + (modoPago ? ' class="on azul"' : '') + '>Pago · ' + brl(pago) + '</button></div>';
+  h += '<div class="grid"><div class="stat big' + (modoPago ? ' azul' : '') + '"><small>' + (modoPago ? 'Pago ' : 'A pagar ') + (nomePer ? nomePer + ' ' : '') + '· todas as empresas</small><b>' + brl(modoPago ? pago : total) + '</b></div>' +
     '<div class="stat"><small>Produzido ' + (nomePer || 'desde o início') + '</small><b>' + brl(prod) + '</b></div>' +
-    '<div class="stat"><small>Pago ' + (nomePer || 'desde o início') + '</small><b>' + brl(pago) + '</b></div></div>';
-  if (ini && aPagar > total + 1) h += '<div class="note warn" style="display:flex;gap:10px;align-items:center"><div style="flex:1">Além disso, há <b>' + brl(aPagar - total) + '</b> pendentes de antes desse período.</div><button class="btn sm" data-act="emp-per" data-v="tudo">Ver tudo</button></div>';
+    '<div class="stat"><small>' + (modoPago ? 'A pagar ' : 'Pago ') + (nomePer || 'desde o início') + '</small><b>' + brl(modoPago ? total : pago) + '</b></div></div>';
+  if (!modoPago && ini && aPagar > total + 1) h += '<div class="note warn" style="display:flex;gap:10px;align-items:center"><div style="flex:1">Além disso, há <b>' + brl(aPagar - total) + '</b> pendentes de antes desse período.</div><button class="btn sm" data-act="emp-per" data-v="tudo">Ver tudo</button></div>';
   if (dbNote) h += '<div class="note err">' + esc(dbNote) + '</div>';
   if (DB.colabs.length) h += '<a class="btn pri block" href="#/semana" style="margin-bottom:6px">Fazer fechamento da semana</a>';
   if (adiant > 0) h += '<div class="note warn">Há ' + brl(adiant) + ' pagos a mais (adiantamentos). Eles não entram no total a pagar.</div>';
-  if (!ini && Math.abs(E.soma - aPagar) > 1) h += '<div class="note warn">A soma das empresas (' + brl(E.soma) + ') não bate com o total porque há pagamentos registrados sem empresa.</div>';
+  if (!modoPago && !ini && Math.abs(E.soma - aPagar) > 1) h += '<div class="note warn">A soma das empresas (' + brl(E.soma) + ') não bate com o total porque há pagamentos registrados sem empresa.</div>';
   h += '<h2>Empresas</h2>' + E.html;
-  h += '<div class="hint" style="margin:10px 4px">O valor à direita é quanto falta pagar pelo trabalho em cada empresa ' + (nomePer || 'desde o início') + '. Somando todas, dá o valor lá em cima. Toque numa empresa para ver os colaboradores, lançar produção e fazer o fechamento dela.</div>';
+  h += '<div class="hint" style="margin:10px 4px">' + (modoPago ? 'O valor à direita (azul) é quanto já foi pago em cada empresa ' + (nomePer || 'desde o início') + '. Somando todas, dá o pago lá em cima.' : 'O valor à direita é quanto falta pagar pelo trabalho em cada empresa ' + (nomePer || 'desde o início') + '. Somando todas, dá o valor lá em cima.') + ' Toque numa empresa para ver os colaboradores, lançar produção e fazer o fechamento dela.</div>';
   $('#app').innerHTML = h;
 }
 function rowsColabs(list, q) {
@@ -484,17 +485,17 @@ function seedEmps() {
   EMPS_INICIAIS.forEach(function (x) { if (!empById(x[0])) DB.emps.push({ id: x[0], nome: x[1] }); });
   save(); render();
 }
-function htmlEmpresas(ini) {
+function htmlEmpresas(ini, modoPago) {
   var lista = empsOrd().map(function (e) { return { e: e, r: empResumo(e.id, ini) }; });
   var sem = empResumo('', ini), h = '';
   if (!lista.length) h += '<div class="card empty"><b>Nenhuma empresa cadastrada</b>Toque em “Nova empresa” ou recoloque as empresas padrão.<br><br><button class="btn pri" data-act="seed-emps">Adicionar FRUTIVITA, SUNVALLEY, EBFT, GRAND VALLE e LABRUNIER</button></div>';
   else if (EMPS_INICIAIS.some(function (x) { return !empById(x[0]) && !empByName(x[1]); })) h += '<button class="btn block" data-act="seed-emps" style="margin-bottom:12px">Recolocar empresas padrão que faltam</button>';
-  lista.sort(function (a, b) { return b.r.tot.pagar - a.r.tot.pagar || a.e.nome.localeCompare(b.e.nome, 'pt-BR'); });
+  lista.sort(function (a, b) { return (modoPago ? b.r.tot.pago - a.r.tot.pago : b.r.tot.pagar - a.r.tot.pagar) || a.e.nome.localeCompare(b.e.nome, 'pt-BR'); });
   lista.forEach(function (x) {
     var nRec = x.r.list.filter(function (y) { return y.pagar > 0; }).length;
-    h += '<a class="row" href="#/empresa/' + esc(x.e.id) + '"><div class="av">' + esc(initials(x.e.nome)) + '</div><div class="t"><b>' + esc(x.e.nome) + '</b><small>' + (nRec ? nRec + (nRec > 1 ? ' colaboradores a receber' : ' colaborador a receber') : 'Nada pendente') + ' · produzido ' + brl(x.r.tot.prod) + (x.r.tot.pago ? ' · pago ' + brl(x.r.tot.pago) : '') + '</small></div><div class="v ' + (x.r.tot.pagar > 0 ? 'pos' : 'muted') + '">' + brl(x.r.tot.pagar) + '</div></a>';
+    h += '<a class="row" href="#/empresa/' + esc(x.e.id) + '"><div class="av">' + esc(initials(x.e.nome)) + '</div><div class="t"><b>' + esc(x.e.nome) + '</b><small>' + (nRec ? nRec + (nRec > 1 ? ' colaboradores a receber' : ' colaborador a receber') : 'Nada pendente') + ' · produzido ' + brl(x.r.tot.prod) + (x.r.tot.pago ? ' · pago ' + brl(x.r.tot.pago) : '') + '</small></div>' + (modoPago ? '<div class="v ' + (x.r.tot.pago > 0 ? 'azul-t' : 'muted') + '">' + brl(x.r.tot.pago) + '</div>' : '<div class="v ' + (x.r.tot.pagar > 0 ? 'pos' : 'muted') + '">' + brl(x.r.tot.pagar) + '</div>') + '</a>';
   });
-  if (sem.list.length) h += '<a class="row" href="#/empresa/sem-empresa" style="opacity:.8"><div class="av">?</div><div class="t"><b>Sem empresa</b><small>Lançamentos antigos sem empresa · ' + brl(sem.tot.prod) + '</small></div><div class="v muted">' + brl(sem.tot.pagar) + '</div></a>';
+  if (sem.list.length) h += '<a class="row" href="#/empresa/sem-empresa" style="opacity:.8"><div class="av">?</div><div class="t"><b>Sem empresa</b><small>Lançamentos antigos sem empresa · ' + brl(sem.tot.prod) + '</small></div><div class="v muted">' + brl(modoPago ? sem.tot.pago : sem.tot.pagar) + '</div></a>';
   h += '<button class="btn block" data-act="new-emp" style="margin-top:4px">＋ Nova empresa</button>';
   return { html: h, soma: lista.reduce(function (a, x) { return a + x.r.tot.pagar; }, 0) + sem.tot.pagar };
 }
@@ -1096,7 +1097,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 14;
+var APP_VERSAO = 15;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
