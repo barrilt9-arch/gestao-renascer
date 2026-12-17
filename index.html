@@ -443,14 +443,19 @@ function vLancar() {
 
 /* ---------- Empresas ---------- */
 var COLABS_INICIAIS = ["PEDRO RENAN", "ELTO MARQUES", "ODAIR ANTONIO", "AGOSTINHO MORAES", "GILBERTO PEREIRA", "EDCARLOS BARBOSA SANTOS", "ROBEILSON DE JESUS", "EDINALDO DA SILVA", "ANDRÉ DA SILVA", "JOSÉ RAILTON COSTA", "MAURICIO GOMES", "GUILHERME DA SILVA CORDEIRO", "RAFAEL MANOEL", "BRUNO RODRIGUES", "LEONARDO PEREIRA", "WANDSON JOSÉ", "SEBASTIÃO MATIAS", "ADEVALDO JOSÉ", "IDILIO OLIVEIRA", "ANTÔNIO CESAR AQUINO", "ADENILTON MARTINS", "JOÃO COELHO NASCIMENTO", "JOSÉ DA SILVA NASCIMENTO", "ANGELO RIBEIRO", "JOSÉ ROBERTO", "REINALDO TEIXEIRA", "GABRIEL DE SOUZA", "CLEBSON DA SILVA", "KAUAN DA SILVA", "LUCAS DA CONCEIÇÃO", "ANDRÉ LUIZ", "CARLOS CESAR SANTOS", "ERIVAN BRITO", "BARTOLOMEU DUARTE", "RAMERSON RODRIGUES", "RENILDO COSTA DE CARVALHO", "BARTOLOMEU RODRIGUES CASTRO", "RONALDO SALES LACERDA", "CARLOS MENDONÇA PIRES", "JOSÉ PAULO FLOR", "GILDEMAR", "LUCAS AQUINO", "ERIVALDO DE SOUZA DIAS", "JOANDERSON SOUZA LEITE", "ADONIAS GONÇALVES"];
+var LOTES_COLABS = [['colabs1', COLABS_INICIAIS], ['colabs2', ["FLAVIO JOSÉ DOS SANTOS", "JOÃO BOSCO BARBOSA", "JOÃO PAULO ARAÚJO SANTOS", "TIAGO ALVES", "JORGE MAIKON", "JESUS ARAÚJO", "MAYK WANDERSON", "ALAN COSTA", "CLEIDSON JOSÉ DA COSTA BATISTA", "MICAEL ADERLAN"]]];
 function slugNome(n) { return 'c-' + norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 function seedColabs() {
   if (dbNote || !srv) return;
   DB.cfg = DB.cfg || { fechaDia: 6 }; DB.cfg.seeds = DB.cfg.seeds || {};
-  if (DB.cfg.seeds.colabs1) return;
-  var n = 0;
-  COLABS_INICIAIS.forEach(function (nome) { if (!colabByName(nome)) { DB.colabs.push({ id: slugNome(nome), nome: nome.replace(/\s+/g, ' ').trim() }); n++; } });
-  DB.cfg.seeds.colabs1 = true; save(); render();
+  var n = 0, mudou = false;
+  LOTES_COLABS.forEach(function (lote) {
+    if (DB.cfg.seeds[lote[0]]) return;
+    lote[1].forEach(function (nome) { if (!colabByName(nome)) { DB.colabs.push({ id: slugNome(nome), nome: nome.replace(/\s+/g, ' ').trim() }); n++; } });
+    DB.cfg.seeds[lote[0]] = true; mudou = true;
+  });
+  if (!mudou) return;
+  save(); render();
   if (n) toast(n + ' colaboradores cadastrados');
 }
 function seedEmps() {

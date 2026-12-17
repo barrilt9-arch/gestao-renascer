@@ -1,5 +1,5 @@
 /* Gestão Renascer — service worker */
-const VERSAO = 'v6';
+const VERSAO = 'v7';
 const CACHE = 'gestao-renascer-' + VERSAO;
 const BASE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'];
