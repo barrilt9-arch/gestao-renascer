@@ -51,6 +51,12 @@
   .btn[disabled]{opacity:.4;cursor:not-allowed;box-shadow:none}
   .btn.block{display:flex;width:100%}
   label{display:block;font-size:10px;font-weight:800;color:var(--muted);margin:14px 0 6px 2px;text-transform:uppercase;letter-spacing:.12em}
+  textarea{width:100%;font:inherit;padding:13px 14px;border:1px solid var(--inputb);border-radius:15px;background:var(--input);color:var(--ink);min-height:96px;resize:vertical}
+  textarea:focus{outline:0;border-color:var(--g);box-shadow:0 0 0 3px var(--gl)}
+  .fic{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}.fic:last-of-type{border:0}
+  .fic .ic{flex:none;width:34px;height:34px;border-radius:11px;background:var(--gl);color:var(--g);display:flex;align-items:center;justify-content:center;font-size:16px}
+  .fic .t{flex:1;min-width:0}.fic .t small{display:block;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}.fic .t div{font-weight:700;word-break:break-word;white-space:pre-wrap}
+  .fic .vz{color:var(--muted);font-weight:500!important}
   input,select{width:100%;font:inherit;padding:13px 14px;border:1px solid var(--inputb);border-radius:15px;background:var(--input);color:var(--ink)}
   input::placeholder{color:var(--muted);opacity:.7}
   input:focus,select:focus{outline:0;border-color:var(--g);box-shadow:0 0 0 3px var(--gl)}
@@ -434,6 +440,31 @@ function vColabs() {
   var q = $('#q'); if (q) q.addEventListener('input', function () { $('#lst').innerHTML = rowsColabs(list, q.value); });
 }
 
+function linhaFicha(ic, rot, val, extra) { return '<div class="fic"><div class="ic">' + ic + '</div><div class="t"><small>' + rot + '</small><div' + (val ? '>' + esc(val) : ' class="vz">Não informado') + '</div></div>' + (val && extra ? extra : '') + '</div>'; }
+function soDigitos(t) { return String(t || '').replace(/\D/g, ''); }
+function htmlFicha(c) {
+  var tel = c.tel || '', d = soDigitos(tel), wa = d ? (d.length <= 11 ? '55' + d : d) : '';
+  var h = '<h2>Ficha do colaborador</h2><div class="card" style="padding:6px 16px 14px">';
+  h += linhaFicha('📞', 'Telefone / WhatsApp', tel, wa ? '<a class="btn sm" href="https://wa.me/' + esc(wa) + '" target="_blank" rel="noopener">WhatsApp</a>' : '');
+  h += linhaFicha('✉️', 'E-mail', c.email || '', '');
+  h += linhaFicha('💠', 'Chave Pix' + (c.pixTipo ? ' · ' + esc(c.pixTipo) : ''), c.pix || '', '<button type="button" class="btn sm" data-act="copiar-pix" data-id="' + esc(c.id) + '">Copiar</button>');
+  h += linhaFicha('📝', 'Observações', c.obs || '', '');
+  h += '<button class="btn block" data-act="ficha" data-id="' + esc(c.id) + '" style="margin-top:12px">✎ ' + (c.tel || c.email || c.pix || c.obs ? 'Editar ficha' : 'Preencher ficha') + '</button></div>';
+  return h;
+}
+function htmlVales(c) {
+  var vs = DB.pag.filter(function (p) { return p.c === c.id && p.tipo === 'vale'; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; });
+  var tot = vs.reduce(function (a, p) { return a + p.valor; }, 0);
+  var h = '<h2>Vales e adiantamentos</h2><div class="card" style="padding:6px 16px 14px">';
+  if (!vs.length) h += '<div class="muted" style="padding:10px 0;font-size:14px">Nenhum vale ou adiantamento registrado.</div>';
+  else {
+    h += '<div class="muted" style="padding:8px 0 2px;font-size:13px">Total já adiantado: <b style="color:var(--ink)">' + brl(tot) + '</b> · ' + vs.length + (vs.length > 1 ? ' registros' : ' registro') + '</div>';
+    vs.forEach(function (p) { h += '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>' + esc(String(p.obs || 'Vale').replace(/^Vale:\s*/, '') || 'Vale') + '</b><small>' + fmtD(p.data) + (p.emp ? ' · ' + esc(empNome(p.emp)) : '') + '</small></div><div class="v neg">− ' + brl(p.valor) + '</div><button class="x" data-act="del-p" data-id="' + esc(p.id) + '" title="Apagar">×</button></div>'; });
+  }
+  h += '<button class="btn block" data-act="vale" data-id="' + esc(c.id) + '" style="margin-top:10px">＋ Registrar vale / adiantamento</button>';
+  h += '<div class="hint">O vale é descontado do que ele tem a receber.</div></div>';
+  return h;
+}
 function vColab(id) {
   var c = colabById(id);
   if (!c) { location.hash = '#/colabs'; return; }
@@ -446,6 +477,8 @@ function vColab(id) {
   var h = '<div class="grid"><div class="stat big"><small>' + (s.sal < 0 ? 'Pago a mais' : 'A receber') + '</small><b>' + brl(Math.abs(s.sal)) + '</b></div>' +
     '<div class="stat"><small>Produzido (total)</small><b>' + brl(s.prod) + '</b></div><div class="stat"><small>Já pago</small><b>' + brl(s.pago) + '</b></div></div>';
   if (s.ult) h += '<div class="note ok">Último pagamento: <b>' + fmtD(s.ult.data) + '</b> — ' + brl(s.ult.valor) + '</div>';
+  h += htmlFicha(c);
+  h += htmlVales(c);
   h += '<div style="display:flex;gap:10px;margin-bottom:6px"><button class="btn pri" style="flex:1" data-act="pay" data-id="' + esc(id) + '">Registrar pagamento</button>' +
     '<button class="btn" data-act="lanc-for" data-id="' + esc(id) + '">＋ Lançar</button></div>';
   h += '<h2>Extrato</h2><div class="card" style="padding:4px 14px">';
@@ -456,7 +489,7 @@ function vColab(id) {
       h += '<div class="tl"><div class="d">' + fmtDs(l.data) + '</div><div class="t"><b>' + esc(l.serv || 'Serviço') + '</b><small>' + fmtQ(l.qtd) + ' × ' + fmtU(l.vu) + ' · ' + esc(empNome(l.emp)) + '</small></div><div class="v pos">+ ' + brl(l.total) + '</div><button class="x" data-act="lanc-edit" data-solo="1" data-id="' + esc(l.id) + '" title="Editar" style="color:var(--g)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button><button class="x" data-act="del-l" data-id="' + esc(l.id) + '" title="Apagar">×</button></div>';
     } else {
       var p = e.x;
-      h += '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>Pagamento' + (p.emp ? ' · ' + esc(empNome(p.emp)) : '') + '</b><small>' + esc(p.obs || fmtD(p.data)) + '</small></div><div class="v neg">− ' + brl(p.valor) + '</div><button class="x" data-act="del-p" data-id="' + esc(p.id) + '" title="Apagar">×</button></div>';
+      h += '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>' + (p.tipo === 'vale' ? 'Vale / adiantamento' : 'Pagamento') + (p.emp ? ' · ' + esc(empNome(p.emp)) : '') + '</b><small>' + esc(p.obs || fmtD(p.data)) + '</small></div><div class="v neg">− ' + brl(p.valor) + '</div><button class="x" data-act="del-p" data-id="' + esc(p.id) + '" title="Apagar">×</button></div>';
     }
   });
   h += '</div>';
@@ -940,6 +973,31 @@ document.addEventListener('click', function (e) {
   else if (act === 'seed-emps') { var nA = 0; EMPS_INICIAIS.forEach(function (x) { if (!empById(x[0]) && !empByName(x[1])) { DB.emps.push({ id: x[0], nome: x[1] }); nA++; } }); save(); render(); toast(nA ? nA + ' empresa(s) adicionada(s)' : 'As empresas já estão cadastradas'); }
   else if (act === 'atualizar') buscarAtualizacao();
   else if (act === 'toggle-colabs') { colabsAberto = !colabsAberto; vColabs(); }
+  else if (act === 'ficha') {
+    var cf = colabById(id), tipos = ['CPF', 'Telefone', 'E-mail', 'Chave aleatória', 'CNPJ'];
+    modal('<h3>Ficha do colaborador</h3><div class="muted">' + esc(cf.nome) + '</div><form data-form="ficha" data-id="' + esc(id) + '" autocomplete="off">' +
+      '<label>Telefone / WhatsApp</label><input name="tel" type="tel" inputmode="tel" placeholder="(87) 9 9999-9999" value="' + esc(cf.tel || '') + '">' +
+      '<label>E-mail</label><input name="email" type="email" inputmode="email" autocapitalize="off" placeholder="nome@gmail.com" value="' + esc(cf.email || '') + '">' +
+      '<label>Tipo da chave Pix</label><select name="pixTipo"><option value="">—</option>' + tipos.map(function (t) { return '<option' + (cf.pixTipo === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select>' +
+      '<label>Chave Pix</label><input name="pix" autocapitalize="off" placeholder="CPF, telefone, e-mail ou chave" value="' + esc(cf.pix || '') + '">' +
+      '<label>Observações</label><textarea name="obs" placeholder="Anotações sobre o colaborador">' + esc(cf.obs || '') + '</textarea>' +
+      '<div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Salvar ficha</button></div></form>');
+  }
+  else if (act === 'vale') {
+    var cv = colabById(id);
+    modal('<h3>Vale / adiantamento</h3><div class="muted">' + esc(cv.nome) + ' · a receber ' + brl(Math.max(0, saldos()[id].sal)) + '</div><form data-form="vale" data-id="' + esc(id) + '" autocomplete="off">' +
+      '<label>Valor (R$)</label><input name="valor" inputmode="decimal" required placeholder="Ex.: 50,00">' +
+      '<label>Data</label><input type="date" name="data" value="' + today() + '" required>' +
+      '<label>Motivo / observação</label><input name="obs" placeholder="Ex.: vale para remédio, adiantamento">' +
+      '<label>Empresa (opcional)</label><select name="emp">' + empOpts('', 'Geral (todas as empresas)') + '</select>' +
+      '<div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Registrar</button></div></form>');
+  }
+  else if (act === 'copiar-pix') {
+    var cp = colabById(id), txt = cp && cp.pix || '';
+    var ok2 = function () { toast('Chave Pix copiada'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok2, function () { prompt('Copie a chave Pix:', txt); });
+    else prompt('Copie a chave Pix:', txt);
+  }
   else if (act === 'emp-per' || act === 'emp-modo') { EMPV[act === 'emp-per' ? 'per' : 'modo'] = a.getAttribute('data-v'); try { localStorage.setItem('empView', JSON.stringify(EMPV)); } catch (x) {} if (route().name === 'empresa') vEmpresa(route().id); else vHome(); }
   else if (act === 'emp-edit') abrirLancsColab(id, a.getAttribute('data-emp'));
   else if (act === 'lanc-edit') abrirEdicaoLanc(id, a.getAttribute('data-solo') === '1');
@@ -992,6 +1050,21 @@ document.addEventListener('submit', function (e) {
       bt.disabled = false; bt.textContent = 'Entrar'; var c = er && er.code;
       toast(c === 'auth/invalid-credential' || c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-email' ? 'E-mail ou senha incorretos' : c === 'auth/too-many-requests' ? 'Muitas tentativas. Espere um pouco e tente de novo.' : c === 'auth/network-request-failed' ? 'Sem internet. Verifique a conexão.' : 'Não consegui entrar (' + (c || 'erro') + ')');
     });
+    return;
+  }
+  if (k === 'ficha') {
+    var cf2 = colabById(id); if (!cf2) return;
+    var em = f.email.value.trim();
+    if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { toast('E-mail inválido'); return; }
+    cf2.tel = f.tel.value.trim(); cf2.email = em; cf2.pixTipo = f.pixTipo.value; cf2.pix = f.pix.value.trim(); cf2.obs = f.obs.value.trim();
+    save(); mclose(); render(); toast('Ficha salva');
+    return;
+  }
+  if (k === 'vale') {
+    var vv = parseNum(f.valor.value); if (isNaN(vv) || vv <= 0) { toast('Valor inválido'); return; }
+    var mot = f.obs.value.trim();
+    DB.pag.push({ id: uid(), c: id, data: f.data.value || today(), valor: Math.round(vv * 100), obs: 'Vale: ' + (mot || 'adiantamento'), tipo: 'vale', emp: f.emp.value || '' });
+    save(); mclose(); render(); toast('Vale registrado · ' + brl(Math.round(vv * 100)));
     return;
   }
   if (k === 'lanc-edit') {
@@ -1116,7 +1189,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 16;
+var APP_VERSAO = 17;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
