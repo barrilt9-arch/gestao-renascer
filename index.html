@@ -309,7 +309,8 @@ function saldos(emp) {
   return m;
 }
 function colabById(id) { return DB.colabs.filter(function (c) { return c.id === id; })[0]; }
-function colabByName(n) { var k = norm(n); return DB.colabs.filter(function (c) { return norm(c.nome) === k; })[0]; }
+function colabByName(n) { var k = norm(n); return DB.colabs.filter(function (c) { return norm(c.nome) === k; })[0] || DB.colabs.filter(function (c) { return (c.apelidos || []).indexOf(k) >= 0; })[0]; }
+function lembrarNome(cid, nome) { var c = colabById(cid), k = norm(nome); if (!c || !k || norm(c.nome) === k) return; c.apelidos = c.apelidos || []; if (c.apelidos.indexOf(k) < 0) c.apelidos.push(k); }
 function addColab(nome) { var c = { id: uid(), nome: nome.trim().replace(/\s+/g, ' ') }; DB.colabs.push(c); return c; }
 function ensureServ(s) { DB.servicos = SERVS.slice(); }
 function servFix(s) { var n = norm(s || ''); if (!n) return ''; if (/^pod/.test(n)) return 'Poda'; if (/^amar/.test(n)) return 'Amarrio'; if (/^(d[ei]s)?brot/.test(n)) return 'Desbrota'; return ''; }
@@ -842,6 +843,9 @@ function sugestoes(nome) {
     if (a === k) return false;
     if (lev(a, k) <= 3) return true;
     if (a.length > 3 && k.length > 3 && (a.indexOf(k) === 0 || k.indexOf(a) === 0)) return true;
+    var sw = function (w) { return w.length > 2; }, A = pa.filter(sw), K = pk.filter(sw);
+    var contido = function (x, y) { return x.length >= 2 && x.every(function (w) { return y.indexOf(w) >= 0; }); };
+    if (A[0] === K[0] && (contido(A, K) || contido(K, A))) return true;
     return pa[0] === pk[0] && pa.length > 1 && pk.length > 1 && pa[pa.length - 1] === pk[pk.length - 1];
   }).slice(0, 4);
 }
@@ -877,7 +881,9 @@ function drawReview() {
   h += '<div class="grid"><div class="stat big"><small>Vai entrar agora</small><b>' + brl(soma(entra)) + '</b></div><div class="stat"><small>Reconhecidos</small><b>' + ok.length + '</b></div><div class="stat"><small>Para analisar</small><b>' + duv.length + '</b></div></div>';
   if (dupLote) h += '<div class="note warn"><b>Atenção:</b> esta planilha é igual a uma importada em ' + fmtD(dupLote.em.slice(0, 10)) + ' (' + esc(dupLote.arquivo) + '). Importar de novo vai somar tudo duas vezes.<label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:inherit;margin:10px 0 0"><input type="checkbox" id="dup" style="width:auto"' + (imp.dupOk ? ' checked' : '') + '> Importar mesmo assim</label></div>';
   if (duv.length) {
-    h += '<h2>⚠️ Precisa da sua análise (' + duv.length + ')</h2><div class="hint" style="margin:-4px 4px 10px">Esses nomes não estão exatamente iguais no banco. Escolha o que fazer com cada um. O que ficar <b>pendente</b> não entra agora, mas fica salvo para analisar depois. O resto da planilha entra normalmente.</div>';
+    var unicas = duv.filter(function (k) { return byKey[k].sug.length === 1 && imp.res[k] !== byKey[k].sug[0].id; });
+    if (unicas.length > 1) h += '<button class="btn pri block" data-act="imp-todas-sug" style="margin:6px 0 2px">✓ Aceitar todas as sugestões (' + unicas.length + ')</button><div class="hint" style="margin:4px 4px 0">Confere a lista abaixo antes: cada nome vai para o colaborador sugerido.</div>';
+    h += '<h2>⚠️ Precisa da sua análise (' + duv.length + ')</h2><div class="hint" style="margin:-4px 4px 10px">Esses nomes não estão exatamente iguais no banco. Escolha o que fazer com cada um. Quando você confirma “É fulano”, o app aprende e da próxima vez reconhece sozinho. O que ficar <b>pendente</b> não entra agora, mas fica salvo para analisar depois. O resto da planilha entra normalmente.</div>';
     duv.forEach(function (k) {
       var e = byKey[k];
       h += '<div class="card" style="padding:14px 16px">' +
@@ -911,7 +917,7 @@ function confirmImport() {
   imp.keys.forEach(function (k) {
     var r = imp.res[k];
     if (r === 'new') { var ja = colabByName(imp.byKey[k].nome); ids[k] = ja ? ja.id : addColab(imp.byKey[k].nome).id; if (!ja) novos++; }
-    else if (r && r !== 'skip') ids[k] = r;
+    else if (r && r !== 'skip') { ids[k] = r; lembrarNome(r, imp.byKey[k].nome); }
   });
   b.items.forEach(function (it) {
     var k = norm(it.nome), r = imp.res[k];
@@ -934,18 +940,78 @@ function carregarOcr() {
   if (window.Tesseract) return Promise.resolve(window.Tesseract);
   return new Promise(function (res, rej) { var sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; sc.onload = function () { res(window.Tesseract); }; sc.onerror = function () { rej(new Error('sem internet')); }; document.head.appendChild(sc); });
 }
+function carregarImg(file) { return new Promise(function (res, rej) { var i = new Image(); i.onload = function () { res(i); }; i.onerror = function () { rej(new Error('imagem inválida')); }; i.src = URL.createObjectURL(file); }); }
+/* acha as linhas da tabela (bordas) e devolve as células de cada linha */
+function acharGrade(img) {
+  var W = img.naturalWidth, H = img.naturalHeight; if (!W || !H || W * H > 8e6) return null;
+  var c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  var d = g.getImageData(0, 0, W, H).data, dk = new Uint8Array(W * H), x, y, i, j;
+  for (i = 0, j = 0; i < d.length; i += 4, j++) dk[j] = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) < 140 ? 1 : 0;
+  var rows = [], cols = [];
+  for (y = 0; y < H; y++) { var sr = 0; for (x = 0; x < W; x++) sr += dk[y * W + x]; if (sr > W * 0.5) rows.push(y); }
+  for (x = 0; x < W; x++) { var sc = 0; for (y = 0; y < H; y++) sc += dk[y * W + x]; if (sc > H * 0.5) cols.push(x); }
+  var grp = function (arr) { var r = []; arr.forEach(function (v) { if (r.length && v - r[r.length - 1][1] <= 2) r[r.length - 1][1] = v; else r.push([v, v]); }); return r; };
+  var hl = grp(rows), vl = grp(cols);
+  if (!hl.length || hl[0][0] > 8) hl.unshift([-1, -1]); if (hl[hl.length - 1][1] < H - 8) hl.push([H, H]);
+  if (!vl.length || vl[0][0] > 8) vl.unshift([-1, -1]); if (vl[vl.length - 1][1] < W - 8) vl.push([W, W]);
+  if (hl.length < 4 || vl.length < 3) return null;
+  var cells = [];
+  for (i = 0; i < hl.length - 1; i++) {
+    var y0 = hl[i][1] + 1, y1 = hl[i + 1][0] - 1; if (y1 - y0 < 6) continue;
+    var lin = []; for (j = 0; j < vl.length - 1; j++) { var x0 = vl[j][1] + 1, x1 = vl[j + 1][0] - 1; if (x1 - x0 < 6) continue; lin.push([x0, y0, x1 - x0, y1 - y0]); }
+    if (lin.length) cells.push(lin);
+  }
+  return cells.length >= 2 ? { canvas: c, cells: cells } : null;
+}
+function recorte(src, r) {
+  var k = Math.min(4, Math.max(1.5, 90 / r[3])), pad = 16, c = document.createElement('canvas');
+  c.width = Math.round(r[2] * k) + pad * 2; c.height = Math.round(r[3] * k) + pad * 2;
+  var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
+  g.drawImage(src, r[0], r[1], r[2], r[3], pad, pad, c.width - pad * 2, c.height - pad * 2); return c;
+}
+function ampliar(img) {
+  var k = Math.max(1, Math.min(4, 1400 / img.naturalWidth)), c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  var g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height); return c;
+}
 function lerImagem(file) {
   imp = novoImpTexto('Imagem ' + fmtD(today()));
   imp.step = 'ocr'; imp.prog = 0; imp.img = URL.createObjectURL(file); imp.msg = 'Preparando a leitura…'; render();
-  var worker;
+  var worker, vivo = function () { return imp && imp.step === 'ocr'; };
   carregarOcr().then(function (T) {
     imp.msg = 'Baixando o leitor (só na primeira vez)…'; drawOcr();
-    return T.createWorker('por', 1, { logger: function (m) { if (imp && imp.step === 'ocr' && m.status === 'recognizing text') { imp.prog = Math.round(m.progress * 100); imp.msg = 'Lendo a imagem… ' + imp.prog + '%'; drawOcr(); } } });
-  }).then(function (w) { worker = w; return w.recognize(file); }).then(function (r) {
+    return T.createWorker('por', 1);
+  }).then(function (w) { worker = w; return carregarImg(file); }).then(function (img) {
+    var G = acharGrade(img);
+    if (!G) {
+      imp.msg = 'Lendo a imagem…'; imp.prog = 30; drawOcr();
+      return worker.recognize(ampliar(img)).then(function (r) { return r && r.data && r.data.text || ''; });
+    }
+    var tot = G.cells.reduce(function (a, l) { return a + l.length; }, 0), feitas = 0, linhas = [];
+    return worker.setParameters({ tessedit_pageseg_mode: '7' }).then(function () {
+      var cadeia = Promise.resolve();
+      G.cells.forEach(function (lin) {
+        var partes = [];
+        lin.forEach(function (r) {
+          cadeia = cadeia.then(function () {
+            if (!vivo()) return;
+            return worker.recognize(recorte(G.canvas, r)).then(function (res) {
+              partes.push(String(res && res.data && res.data.text || '').replace(/\s+/g, ' ').trim());
+              feitas++; imp.prog = Math.round(feitas * 100 / tot); imp.msg = 'Lendo a tabela… ' + imp.prog + '%'; drawOcr();
+            });
+          });
+        });
+        cadeia = cadeia.then(function () { var t = partes.filter(Boolean).join('   '); if (t) linhas.push(t); });
+      });
+      return cadeia.then(function () { return linhas.join('\n'); });
+    });
+  }).then(function (texto) {
     if (worker) worker.terminate();
-    if (!imp || imp.step !== 'ocr') return;
-    imp.texto = (r && r.data && r.data.text || '').replace(/[ \t]+\n/g, '\n').trim();
+    if (!vivo()) return;
+    imp.texto = String(texto || '').replace(/[ \t]+\n/g, '\n').trim();
     if (!imp.texto) { toast('Não consegui ler texto nessa imagem. Tente um print mais nítido ou cole o texto.'); imp.step = 'texto'; render(); return; }
+    var m = metaTexto(imp.texto);
+    if (m.emp) imp.emp = m.emp; if (m.data) imp.pData = m.data; if (m.vu) imp.pVu = m.vu;
     imp.step = 'texto'; render(); toast('Imagem lida! Confira o texto e toque em “Ler linhas”.');
   }).catch(function (e) { if (worker) worker.terminate(); if (!imp) return; imp.step = 'texto'; render(); toast('Não consegui ler a imagem (' + (e && e.message || 'erro') + '). Você pode colar o texto.'); });
 }
@@ -977,9 +1043,32 @@ function drawTexto() {
   h += '<div class="actions"><button class="btn" data-act="imp-reset">Cancelar</button><button class="btn pri" data-act="txt-ler">Ler linhas</button></div>';
   $('#app').innerHTML = h;
 }
+function empNaLinha(l) {
+  var nl = norm(l).replace(/[^a-z0-9]/g, ''); if (!nl) return null;
+  return empsOrd().filter(function (e) { var ne = norm(e.nome).replace(/[^a-z0-9]/g, ''); return ne.length >= 3 && nl.indexOf(ne) >= 0; })[0] || null;
+}
+function dataNaLinha(l) {
+  var md = l.match(/\b(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?\b/); if (!md) return null;
+  var dd = parseInt(md[1], 10), mm = parseInt(md[2], 10); if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return null;
+  var y = md[3] ? (md[3].length === 2 ? '20' + md[3] : md[3]) : today().slice(0, 4);
+  return { txt: md[0], data: y + '-' + p2(mm) + '-' + p2(dd) };
+}
+/* lê o cabeçalho (ex.: "LABRUNIER 10/12 - R$ 2,50") */
+function metaTexto(txt) {
+  var m = { emp: '', data: '', vu: '' };
+  String(txt || '').split(/\r?\n/).some(function (ln) {
+    var e = empNaLinha(ln), r = ln.match(/R\$\s*(\d+(?:[.,]\d+)?)/i);
+    if (!e && !r) return false;
+    if (e) m.emp = e.id; var d = dataNaLinha(ln); if (d) m.data = d.data; if (r) m.vu = r[1].replace('.', ',');
+    return true;
+  });
+  return m;
+}
 function parseTexto(txt, vuPad, servPad, dataPad) {
-  var rows = [], dataAtual = dataPad, servAtual = servPad;
+  var rows = [], dataAtual = dataPad, servAtual = servPad, vuAtual = vuPad;
   String(txt || '').split(/\r?\n/).forEach(function (ln) {
+    var rS = ln.match(/R\$\s*(\d+(?:[.,]\d+)?)/i), eL = empNaLinha(ln);
+    if (rS || eL) { var dH = dataNaLinha(ln); if (dH) dataAtual = dH.data; if (rS) vuAtual = rS[1].replace('.', ','); ln.split(/\s+/).forEach(function (w) { var f = servFix(w); if (f) servAtual = f; }); return; }
     var l = ln.replace(/R\$\s*/gi, ' ').replace(/[|•·*_=:;]+/g, ' ').trim(); if (!l) return;
     var serv = '', data = '';
     l.split(/\s+/).forEach(function (w) { var f = servFix(w); if (f && !serv) serv = f; });
@@ -991,12 +1080,13 @@ function parseTexto(txt, vuPad, servPad, dataPad) {
     var vu = nums.filter(function (x) { return x.dec && x.v > 0 && x.v < 10; })[0];
     var qtd = nums.filter(function (x) { return x !== vu && x.v >= 1; })[0];
     if (!qtd && vu && nums.length === 1) { qtd = vu; vu = null; }
-    rows.push({ nome: nome.toUpperCase(), serv: serv || servAtual, qtd: qtd ? String(qtd.v).replace('.', ',') : '', vu: vu ? vu.t.replace('.', ',') : vuPad, data: data || dataAtual });
+    rows.push({ nome: nome.toUpperCase(), serv: serv || servAtual, qtd: qtd ? String(qtd.v).replace('.', ',') : '', vu: vu ? vu.t.replace('.', ',') : vuAtual, data: data || dataAtual });
   });
   return rows;
 }
 function lerLinhasTexto() {
   lerParams(); var t = $('#t-txt'); imp.texto = t ? t.value : imp.texto;
+  var mt = metaTexto(imp.texto); if (!imp.emp && mt.emp) imp.emp = mt.emp;
   if (!imp.emp) { toast('Escolha a empresa'); return; }
   imp.rows = parseTexto(imp.texto, imp.pVu, imp.pServ, imp.pData);
   if (!imp.rows.length) { toast('Não achei linhas com nome e quantidade. Confira o texto.'); return; }
@@ -1069,7 +1159,7 @@ function resolverPend(k, v) {
   var faz = function () {
     var ids = g.itens.map(function (p) { return p.id; }), cid = null, n = 0, t = 0;
     if (v !== 'skip') {
-      if (v === 'new') { var ja = colabByName(g.nome); cid = ja ? ja.id : addColab(g.nome).id; } else cid = v;
+      if (v === 'new') { var ja = colabByName(g.nome); cid = ja ? ja.id : addColab(g.nome).id; } else { cid = v; lembrarNome(cid, g.nome); }
       g.itens.forEach(function (p) {
         DB.lanc.push(mkLanc(cid, p.serv, p.data, p.qtd, p.vu, p.lote, p.emp)); n++; t += p.total;
         var lo = DB.lotes.filter(function (x) { return x.id === p.lote; })[0]; if (lo) { lo.n = (lo.n || 0) + 1; lo.total = (lo.total || 0) + p.total; lo.pend = Math.max(0, (lo.pend || 0) - 1); }
@@ -1205,6 +1295,7 @@ document.addEventListener('click', function (e) {
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok2, function () { prompt('Copie a chave Pix:', txt); });
     else prompt('Copie a chave Pix:', txt);
   }
+  else if (act === 'imp-todas-sug') { imp.keys.forEach(function (k) { var e = imp.byKey[k]; if (!e.exact && e.sug && e.sug.length === 1) imp.res[k] = e.sug[0].id; }); redrawReview(); toast('Sugestões aceitas. Confira e toque em Importar.'); }
   else if (act === 'imp-res') { imp.res[a.getAttribute('data-k')] = a.getAttribute('data-v'); redrawReview(); }
   else if (act === 'pend-abrir') abrirPend(a.getAttribute('data-k'));
   else if (act === 'pend-res') resolverPend(a.getAttribute('data-k'), a.getAttribute('data-v'));
@@ -1405,7 +1496,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 20;
+var APP_VERSAO = 22;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
