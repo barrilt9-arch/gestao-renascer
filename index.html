@@ -742,7 +742,7 @@ function vImportar() {
       '<div class="grid" style="grid-template-columns:1fr 1fr;margin-bottom:12px"><label class="card" style="margin:0;cursor:pointer;text-align:center;text-transform:none;letter-spacing:0;color:var(--ink);font-size:14px;padding:16px 10px"><div style="font-size:30px">📷</div><b style="display:block;font-size:15px;margin-top:4px">Foto ou print</b><span class="muted" style="font-size:12px">WhatsApp, bloco de notas, papel</span><input type="file" id="fimg" accept="image/*" hidden></label>' +
       '<button type="button" class="card" data-act="imp-colar" style="margin:0;cursor:pointer;text-align:center;color:var(--ink);font:inherit;font-size:14px;padding:16px 10px;border:1px solid var(--line)"><div style="font-size:30px">📋</div><b style="display:block;font-size:15px;margin-top:4px">Colar texto</b><span class="muted" style="font-size:12px">copiado do WhatsApp ou notas</span></button></div>' +
       '<div class="drop" id="drop"><div style="font-size:34px">⇪</div><b style="display:block;font-size:17px;margin:8px 0 4px">Planilha do dia</b><div class="muted" style="font-size:13px;margin-bottom:16px">Excel (.xlsx, .xls) ou CSV</div><label class="btn pri" style="margin:0;text-transform:none;letter-spacing:0;font-size:15px;color:#fff">Escolher arquivo<input type="file" id="file" accept=".xlsx,.xls,.csv,.txt" hidden></label></div>' +
-      '<div class="card" style="margin-top:14px"><b>Como a planilha deve ser</b><p class="muted" style="margin:6px 0 0;font-size:13px;line-height:1.5">Uma linha por colaborador, com pelo menos: <b>nome</b>, <b>quantidade</b> (plantas) e <b>valor</b> (por planta ou total da linha). <b>Função</b> (Poda, Amarrio ou Desbrota) e <b>data</b> podem vir em colunas ou você escolhe uma vez na próxima tela. O app lembra como você mapeou as colunas.</p></div>';
+      htmlHistorico() + '<div class="card" style="margin-top:14px"><b>Como a planilha deve ser</b><p class="muted" style="margin:6px 0 0;font-size:13px;line-height:1.5">Uma linha por colaborador, com pelo menos: <b>nome</b>, <b>quantidade</b> (plantas) e <b>valor</b> (por planta ou total da linha). <b>Função</b> (Poda, Amarrio ou Desbrota) e <b>data</b> podem vir em colunas ou você escolhe uma vez na próxima tela. O app lembra como você mapeou as colunas.</p></div>';
     var drop = $('#drop');
     $('#file').addEventListener('change', function (e) { if (e.target.files[0]) readFile(e.target.files[0]); });
     $('#fimg').addEventListener('change', function (e) { if (e.target.files[0]) lerImagem(e.target.files[0]); });
@@ -1129,6 +1129,39 @@ function gradeContinuar() {
   imp.res = {}; imp.step = 'review'; render(); window.scrollTo(0, 0);
 }
 
+/* ---------- Histórico de importações ---------- */
+function resumoLote(id) { var n = 0, t = 0, cs = {}; DB.lanc.forEach(function (l) { if (l.lote === id) { n++; t += l.total; cs[l.c] = 1; } }); var p = (DB.pend || []).filter(function (x) { return x.lote === id; }).length; return { n: n, total: t, colabs: Object.keys(cs).length, pend: p }; }
+function fmtHora(iso) { try { var d = new Date(iso); return fmtD(ymd(d)) + ' às ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); } catch (x) { return fmtD(String(iso).slice(0, 10)); } }
+function htmlHistorico() {
+  var ls = (DB.lotes || []).slice().sort(function (a, b) { return a.em < b.em ? 1 : -1; });
+  var h = '<h2 style="margin-top:22px">Histórico de importações' + (ls.length ? ' (' + ls.length + ')' : '') + '</h2>';
+  if (!ls.length) return h + '<div class="card muted" style="font-size:14px">Nenhuma importação ainda. Tudo o que você importar aparece aqui, e dá para apagar uma importação inteira se ela estiver errada.</div>';
+  var lim = histTudo ? ls.length : 8;
+  ls.slice(0, lim).forEach(function (l) {
+    var r = resumoLote(l.id), ic = /^Imagem/.test(l.arquivo) ? '📷' : /^Texto/.test(l.arquivo) ? '📋' : '📄';
+    h += '<div class="card" style="padding:14px 16px"><div style="display:flex;gap:12px;align-items:flex-start"><div class="av" style="flex:none;width:42px;height:42px;border-radius:14px;background:var(--gl);display:flex;align-items:center;justify-content:center;font-size:20px">' + ic + '</div>' +
+      '<div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(l.arquivo) + '</b>' +
+      '<div class="muted" style="font-size:12px;margin-top:2px">' + fmtHora(l.em) + (l.emp ? ' · ' + esc(empNome(l.emp)) : '') + '</div>' +
+      '<div style="font-size:13px;margin-top:6px"><b>' + r.n + (r.n === 1 ? ' linha' : ' linhas') + '</b> · ' + r.colabs + (r.colabs === 1 ? ' colaborador' : ' colaboradores') + ' · <b style="color:var(--g)">' + brl(r.total) + '</b>' + (r.pend ? ' · <span style="color:var(--amb)">' + r.pend + ' pendente(s)</span>' : '') + '</div></div></div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn sm" style="flex:1" data-act="lote-ver" data-id="' + esc(l.id) + '">Ver linhas</button><button class="btn sm red" style="flex:1" data-act="del-lote" data-id="' + esc(l.id) + '">Apagar importação</button></div></div>';
+  });
+  if (ls.length > lim) h += '<button class="btn block" data-act="hist-tudo">Ver todas (' + ls.length + ')</button>';
+  return h;
+}
+var histTudo = false;
+function verLote(id) {
+  var l = (DB.lotes || []).filter(function (x) { return x.id === id; })[0]; if (!l) return;
+  var g = {}, ord = [];
+  DB.lanc.forEach(function (x) { if (x.lote !== id) return; if (!g[x.c]) { g[x.c] = { n: 0, t: 0, q: 0 }; ord.push(x.c); } g[x.c].n++; g[x.c].t += x.total; g[x.c].q += x.qtd; });
+  ord.sort(function (a, b) { var A = colabById(a), B = colabById(b); return (A ? A.nome : '').localeCompare(B ? B.nome : '', 'pt-BR'); });
+  var r = resumoLote(id);
+  var h = '<h3>' + esc(l.arquivo) + '</h3><div class="muted" style="font-size:13px">' + fmtHora(l.em) + (l.emp ? ' · ' + esc(empNome(l.emp)) : '') + '</div>' +
+    '<div class="note ok" style="margin:10px 0">' + r.n + ' linhas · ' + brl(r.total) + (r.pend ? ' · ' + r.pend + ' pendente(s)' : '') + '</div>';
+  h += '<div style="max-height:50vh;overflow:auto">' + (ord.length ? ord.map(function (cid) { var c = colabById(cid), x = g[cid]; return '<div class="tl"><div class="t"><b>' + esc(c ? c.nome : '?') + '</b><small>' + fmtQ(x.q) + ' plantas · ' + x.n + (x.n > 1 ? ' linhas' : ' linha') + '</small></div><div class="v pos">' + brl(x.t) + '</div></div>'; }).join('') : '<div class="empty">Nenhuma linha desta importação entrou nos valores.</div>') + '</div>';
+  h += '<div class="actions"><button type="button" class="btn" data-act="mclose">Fechar</button><button type="button" class="btn danger" data-act="del-lote" data-id="' + esc(id) + '">Apagar importação</button></div>';
+  modal(h);
+}
+
 /* ---------- Pendências de importação ---------- */
 function gruposPend() {
   var g = {}, ord = [];
@@ -1180,11 +1213,7 @@ function vMais() {
     SERVS.map(function (s) { return '<span class="pill">' + esc(s) + '</span>'; }).join('') +
     '<div class="hint" style="width:100%">As funções da empresa são fixas.</div></div>';
   h += '<h2>Fechamento semanal</h2><div class="card"><label style="margin-top:0">Dia do fechamento</label><select id="fdia">' + DIAS.map(function (d, i) { return '<option value="' + i + '"' + (i === fechaDia() ? ' selected' : '') + '>' + d.charAt(0).toUpperCase() + d.slice(1) + '</option>'; }).join('') + '</select><div class="hint">A semana vai do dia seguinte ao último fechamento até este dia.</div><a class="btn block" href="#/semana" style="margin-top:12px">Abrir fechamento da semana</a></div>';
-  h += '<h2>Histórico de importações</h2>';
-  if (!DB.lotes.length) h += '<div class="card muted">Nenhuma importação ainda.</div>';
-  DB.lotes.slice().reverse().forEach(function (l) {
-    h += '<div class="row"><div class="t"><b>' + esc(l.arquivo) + '</b><small>' + fmtD(l.em.slice(0, 10)) + ' · ' + l.n + ' linhas · ' + brl(l.total) + '</small></div><button class="btn sm red" data-act="del-lote" data-id="' + esc(l.id) + '">Desfazer</button></div>';
-  });
+  h += '<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>Histórico de importações</b><div class="hint" style="margin:2px 0 0">Agora fica na aba Importar.</div></div><a class="btn sm" href="#/importar">Abrir</a></div>';
   h += '<h2>Dados</h2><div class="card"><button class="btn block" data-act="export-xlsx" style="margin-bottom:8px">Baixar tudo em Excel</button><button class="btn block" data-act="backup" style="margin-bottom:8px">Backup (arquivo para guardar)</button>' +
     '<label class="btn block" style="margin:0;text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink)">Restaurar backup<input type="file" id="rest" accept=".json" hidden></label>' +
     '<div class="note ok" style="margin-bottom:0">✓ Conectado como <b>' + esc(USER && USER.email) + '</b>. Tudo o que você lança aparece na hora para quem tem acesso.</div>' +
@@ -1295,6 +1324,8 @@ document.addEventListener('click', function (e) {
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok2, function () { prompt('Copie a chave Pix:', txt); });
     else prompt('Copie a chave Pix:', txt);
   }
+  else if (act === 'lote-ver') verLote(id);
+  else if (act === 'hist-tudo') { histTudo = true; render(); }
   else if (act === 'imp-todas-sug') { imp.keys.forEach(function (k) { var e = imp.byKey[k]; if (!e.exact && e.sug && e.sug.length === 1) imp.res[k] = e.sug[0].id; }); redrawReview(); toast('Sugestões aceitas. Confira e toque em Importar.'); }
   else if (act === 'imp-res') { imp.res[a.getAttribute('data-k')] = a.getAttribute('data-v'); redrawReview(); }
   else if (act === 'pend-abrir') abrirPend(a.getAttribute('data-k'));
@@ -1340,9 +1371,15 @@ document.addEventListener('click', function (e) {
   else if (act === 'imp-confirm') confirmImport();
   else if (act === 'del-serv') { DB.servicos.splice(parseInt(a.getAttribute('data-i'), 10), 1); save(); render(); }
   else if (act === 'del-lote') {
-    var l = DB.lotes.filter(function (x) { return x.id === id; })[0];
-    ask('Desfazer a importação “' + l.arquivo + '”? Remove as ' + l.n + ' linhas dela (' + brl(l.total) + '). Os colaboradores cadastrados por ela continuam cadastrados.', 'Desfazer', true).then(function (ok) { if (!ok) return; DB.lanc = DB.lanc.filter(function (x) { return x.lote !== id; }); DB.pend = (DB.pend || []).filter(function (x) { return x.lote !== id; }); DB.lotes = DB.lotes.filter(function (x) { return x.id !== id; }); save(); render(); toast('Importação desfeita'); });
+    var lo = DB.lotes.filter(function (x) { return x.id === id; })[0]; if (!lo) return;
+    var rl = resumoLote(id);
+    ask('Apagar a importação “' + lo.arquivo + '”?\n\nVai tirar ' + rl.n + ' linhas (' + brl(rl.total) + ') de ' + rl.colabs + ' colaborador(es)' + (rl.pend ? ' e ' + rl.pend + ' pendência(s)' : '') + '. Os valores a receber voltam a ficar como antes dessa importação.\n\nOs colaboradores continuam cadastrados. Se alguém já foi pago por essa produção, vai aparecer como pago a mais.', 'Apagar importação', true).then(function (ok) {
+      if (!ok) return;
+      DB.lanc = DB.lanc.filter(function (x) { return x.lote !== id; }); DB.pend = (DB.pend || []).filter(function (x) { return x.lote !== id; }); DB.lotes = DB.lotes.filter(function (x) { return x.id !== id; });
+      save(); mclose(); render(); toast('Importação apagada · ' + brl(rl.total) + ' retirados');
+    });
   }
+
   else if (act === 'export-xlsx') exportXlsx();
   else if (act === 'backup') { download('backup-gestao-renascer-' + today() + '.json', new Blob([JSON.stringify(DB)], { type: 'application/json' })); toast('Backup baixado'); }
   else if (act === 'wipe') ask(dbMode === 'db' ? 'Apagar TODOS os dados do app? Isso apaga para todos que usam, não só para você.' : 'Apagar TODOS os dados deste aparelho?', 'Continuar', true).then(function (ok) { return ok && ask('Tem certeza? Faça um backup antes. Isso não pode ser desfeito.', 'Apagar tudo', true); }).then(function (ok) { if (!ok) return; var empsKeep = (DB.emps || []).slice(); DB = DEFAULT(); DB.emps = empsKeep.length ? empsKeep : EMPS_INICIAIS.map(function (x) { return { id: x[0], nome: x[1] }; }); persist().then(function () { toast('Dados apagados'); location.hash = '#/'; render(); }); });
@@ -1496,7 +1533,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 22;
+var APP_VERSAO = 23;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
