@@ -222,8 +222,8 @@ function syncOnce() {
     Object.keys(srv[col]).forEach(function (id) { if (!cur[id]) g(key(srv[col][id])).del.push(id); });
     Object.keys(groups).forEach(function (k) { ops.push(function () { return bucketWrite(col, k, groups[k]); }); });
   });
-  var cb = JSON.stringify({ fechaDia: fechaDia(), maps: DB.maps || {} });
-  if (!srv.cfg || cb !== JSON.stringify({ fechaDia: srv.cfg.fechaDia, maps: srv.cfg.maps || {} })) { var body = JSON.parse(cb); ops.push(function () { return RDB.doc('cfg/geral').set(body); }); }
+  var cb = JSON.stringify({ fechaDia: fechaDia(), maps: DB.maps || {}, seeds: (DB.cfg && DB.cfg.seeds) || {} });
+  if (!srv.cfg || cb !== JSON.stringify({ fechaDia: srv.cfg.fechaDia, maps: srv.cfg.maps || {}, seeds: srv.cfg.seeds || {} })) { var body = JSON.parse(cb); ops.push(function () { return RDB.doc('cfg/geral').set(body); }); }
   return pool(ops, 4);
 }
 function bucketWrite(col, key, grp) {
@@ -252,7 +252,7 @@ function applyServer() {
   DB.colabs = arr('colabs'); DB.lanc = arr('lanc').sort(byData); DB.pag = arr('pag').sort(byData); DB.fech = arr('fech').sort(byData);
   DB.emps = arr('emps').sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
   DB.lotes = arr('lotes').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
-  if (srv.cfg) { DB.cfg = { fechaDia: srv.cfg.fechaDia != null ? srv.cfg.fechaDia : 6 }; DB.maps = clone(srv.cfg.maps || {}); }
+  if (srv.cfg) { DB.cfg = { fechaDia: srv.cfg.fechaDia != null ? srv.cfg.fechaDia : 6, seeds: clone(srv.cfg.seeds || {}) }; DB.maps = clone(srv.cfg.maps || {}); }
   if (dbReady) softRender();
 }
 function softRender() {
@@ -442,6 +442,17 @@ function vLancar() {
 }
 
 /* ---------- Empresas ---------- */
+var COLABS_INICIAIS = ["PEDRO RENAN", "ELTO MARQUES", "ODAIR ANTONIO", "AGOSTINHO MORAES", "GILBERTO PEREIRA", "EDCARLOS BARBOSA SANTOS", "ROBEILSON DE JESUS", "EDINALDO DA SILVA", "ANDRÉ DA SILVA", "JOSÉ RAILTON COSTA", "MAURICIO GOMES", "GUILHERME DA SILVA CORDEIRO", "RAFAEL MANOEL", "BRUNO RODRIGUES", "LEONARDO PEREIRA", "WANDSON JOSÉ", "SEBASTIÃO MATIAS", "ADEVALDO JOSÉ", "IDILIO OLIVEIRA", "ANTÔNIO CESAR AQUINO", "ADENILTON MARTINS", "JOÃO COELHO NASCIMENTO", "JOSÉ DA SILVA NASCIMENTO", "ANGELO RIBEIRO", "JOSÉ ROBERTO", "REINALDO TEIXEIRA", "GABRIEL DE SOUZA", "CLEBSON DA SILVA", "KAUAN DA SILVA", "LUCAS DA CONCEIÇÃO", "ANDRÉ LUIZ", "CARLOS CESAR SANTOS", "ERIVAN BRITO", "BARTOLOMEU DUARTE", "RAMERSON RODRIGUES", "RENILDO COSTA DE CARVALHO", "BARTOLOMEU RODRIGUES CASTRO", "RONALDO SALES LACERDA", "CARLOS MENDONÇA PIRES", "JOSÉ PAULO FLOR", "GILDEMAR", "LUCAS AQUINO", "ERIVALDO DE SOUZA DIAS", "JOANDERSON SOUZA LEITE", "ADONIAS GONÇALVES"];
+function slugNome(n) { return 'c-' + norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+function seedColabs() {
+  if (dbNote || !srv) return;
+  DB.cfg = DB.cfg || { fechaDia: 6 }; DB.cfg.seeds = DB.cfg.seeds || {};
+  if (DB.cfg.seeds.colabs1) return;
+  var n = 0;
+  COLABS_INICIAIS.forEach(function (nome) { if (!colabByName(nome)) { DB.colabs.push({ id: slugNome(nome), nome: nome.replace(/\s+/g, ' ').trim() }); n++; } });
+  DB.cfg.seeds.colabs1 = true; save(); render();
+  if (n) toast(n + ' colaboradores cadastrados');
+}
 function seedEmps() {
   if (dbNote || !srv || Object.keys(srv.emps).length) return;
   EMPS_INICIAIS.forEach(function (x) { if (!empById(x[0])) DB.emps.push({ id: x[0], nome: x[1] }); });
@@ -878,7 +889,7 @@ document.addEventListener('submit', function (e) {
   }
   if (k === 'new-colab-emp') {
     var nn = f.nome.value.trim(); if (!nn) return;
-    if (colabByName(nn)) { toast('Já existe alguém com esse nome'); return; }
+    if (colabByName(nn)) { toast('Já existe um colaborador com esse nome. Não é permitido repetir.'); return; }
     var ncol = addColab(nn), nemp = f.getAttribute('data-emp'); save(); mclose(); render(); abrirFichaProd(ncol.id, nemp);
     return;
   }
@@ -891,11 +902,11 @@ document.addEventListener('submit', function (e) {
   }
   if (k === 'new-colab') {
     var n = f.nome.value.trim(); if (!n) return;
-    if (colabByName(n)) { toast('Já existe alguém com esse nome'); return; }
+    if (colabByName(n)) { toast('Já existe um colaborador com esse nome. Não é permitido repetir.'); return; }
     var c = addColab(n); save(); mclose(); location.hash = '#/colab/' + c.id;
   } else if (k === 'rename') {
     var n2 = f.nome.value.trim(), dup = colabByName(n2); if (!n2) return;
-    if (dup && dup.id !== id) { toast('Já existe alguém com esse nome'); return; }
+    if (dup && dup.id !== id) { toast('Já existe um colaborador com esse nome. Não é permitido repetir.'); return; }
     colabById(id).nome = n2.replace(/\s+/g, ' '); save(); mclose(); render();
   } else if (k === 'pay') {
     var v = parseNum(f.valor.value); if (isNaN(v) || v <= 0) { toast('Valor inválido'); return; }
@@ -959,7 +970,7 @@ function boot() {
         if (denied) { showDenied(); return; }
         $('#nav').style.display = '';
         dbReady = true; lastSig = ''; applyServer(); render();
-        seedEmps();
+        seedEmps(); seedColabs();
         var empty = !dbNote && !Object.keys(srv.colabs).length && !Object.keys(srv.lanc).length && !Object.keys(srv.pag).length;
         if (!empty) return;
         load().then(function (d) {
