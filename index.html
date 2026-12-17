@@ -107,10 +107,10 @@
 <header class="top" id="top"></header>
 <main id="app"><div class="empty">Carregando…</div></main>
 <nav class="bottom" id="nav">
-  <a href="#/" data-r="home"><i>▦</i>Resumo</a>
+  <a href="#/empresas" data-r="empresas"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:2px auto 1px" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01"/></svg></i>Empresas</a>
   <a href="#/colabs" data-r="colabs" style="font-size:8.5px;letter-spacing:0"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:2px auto 1px" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></i>Colaboradores</a>
   <a href="#/importar" data-r="importar"><i>⇪</i>Importar</a>
-  <a href="#/empresas" data-r="empresas"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:2px auto 1px" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01"/></svg></i>Empresas</a>
+  <a href="#/" data-r="home"><i>▦</i>Resumo</a>
   <a href="#/mais" data-r="mais"><i>≡</i>Mais</a>
 </nav>
 <div id="toast"></div>
@@ -1098,7 +1098,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 11;
+var APP_VERSAO = 12;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
