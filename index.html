@@ -452,7 +452,8 @@ function vEmpresas() {
   var h = '<button class="btn pri block" data-act="new-emp" style="margin-bottom:12px">＋ Nova empresa</button>';
   var lista = empsOrd().map(function (e) { return { e: e, r: empResumo(e.id) }; });
   var sem = empResumo('');
-  if (!lista.length) h += '<div class="card empty"><b>Nenhuma empresa cadastrada</b>Toque em “Nova empresa” para começar.</div>';
+  if (!lista.length) h += '<div class="card empty"><b>Nenhuma empresa cadastrada</b>Toque em “Nova empresa” ou recoloque as empresas padrão.<br><br><button class="btn pri" data-act="seed-emps">Adicionar FRUTIVITA, SUNVALLEY, EBFT, GRAND VALLE e LABRUNIER</button></div>';
+  else if (EMPS_INICIAIS.some(function (x) { return !empById(x[0]) && !empByName(x[1]); })) h += '<button class="btn block" data-act="seed-emps" style="margin-bottom:12px">Recolocar empresas padrão que faltam</button>';
   lista.forEach(function (x) {
     h += '<a class="row" href="#/empresa/' + esc(x.e.id) + '"><div class="av">' + esc(initials(x.e.nome)) + '</div><div class="t"><b>' + esc(x.e.nome) + '</b><small>Produzido ' + brl(x.r.tot.prod) + ' · ' + x.r.list.length + ' colaborador(es)</small></div><div class="v ' + (x.r.tot.pagar > 0 ? 'pos' : 'muted') + '">' + brl(x.r.tot.pagar) + '</div></a>';
   });
@@ -789,6 +790,7 @@ document.addEventListener('click', function (e) {
       save(); location.hash = '#/empresas'; toast('Empresa excluída');
     });
   }
+  else if (act === 'seed-emps') { var nA = 0; EMPS_INICIAIS.forEach(function (x) { if (!empById(x[0]) && !empByName(x[1])) { DB.emps.push({ id: x[0], nome: x[1] }); nA++; } }); save(); render(); toast(nA ? nA + ' empresa(s) adicionada(s)' : 'As empresas já estão cadastradas'); }
   else if (act === 'emp-fech') { fEmp = id; fsel = null; location.hash = '#/semana'; }
   else if (act === 'del-l') ask('Apagar este lançamento?', 'Apagar', true).then(function (ok) { if (!ok) return; DB.lanc = DB.lanc.filter(function (x) { return x.id !== id; }); save(); render(); toast('Lançamento apagado'); });
   else if (act === 'del-p') ask('Apagar este pagamento? O valor volta a ficar como “a receber”.', 'Apagar', true).then(function (ok) { if (!ok) return; DB.pag = DB.pag.filter(function (x) { return x.id !== id; }); save(); render(); toast('Pagamento apagado'); });
@@ -816,7 +818,7 @@ document.addEventListener('click', function (e) {
   }
   else if (act === 'export-xlsx') exportXlsx();
   else if (act === 'backup') { download('backup-gestao-renascer-' + today() + '.json', new Blob([JSON.stringify(DB)], { type: 'application/json' })); toast('Backup baixado'); }
-  else if (act === 'wipe') ask(dbMode === 'db' ? 'Apagar TODOS os dados do app? Isso apaga para todos que usam, não só para você.' : 'Apagar TODOS os dados deste aparelho?', 'Continuar', true).then(function (ok) { return ok && ask('Tem certeza? Faça um backup antes. Isso não pode ser desfeito.', 'Apagar tudo', true); }).then(function (ok) { if (!ok) return; DB = DEFAULT(); persist().then(function () { toast('Dados apagados'); location.hash = '#/'; render(); }); });
+  else if (act === 'wipe') ask(dbMode === 'db' ? 'Apagar TODOS os dados do app? Isso apaga para todos que usam, não só para você.' : 'Apagar TODOS os dados deste aparelho?', 'Continuar', true).then(function (ok) { return ok && ask('Tem certeza? Faça um backup antes. Isso não pode ser desfeito.', 'Apagar tudo', true); }).then(function (ok) { if (!ok) return; var empsKeep = (DB.emps || []).slice(); DB = DEFAULT(); DB.emps = empsKeep.length ? empsKeep : EMPS_INICIAIS.map(function (x) { return { id: x[0], nome: x[1] }; }); persist().then(function () { toast('Dados apagados'); location.hash = '#/'; render(); }); });
   else if (act === 'demo') { loadDemo(); toast('Dados de exemplo carregados'); location.hash = '#/'; render(); }
 });
 document.addEventListener('submit', function (e) {
