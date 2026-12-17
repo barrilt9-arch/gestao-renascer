@@ -192,7 +192,7 @@ function download(name, blob) {
 /* ================= armazenamento (IndexedDB) ================= */
 var DB, memOnly = false;
 var SERVS = ['Poda', 'Amarrio', 'Desbrota'];
-var DEFAULT = function () { return { v: 1, colabs: [], servicos: SERVS.slice(), lanc: [], pag: [], lotes: [], maps: {}, fech: [], emps: [], cfg: { fechaDia: 6 } }; };
+var DEFAULT = function () { return { v: 1, colabs: [], servicos: SERVS.slice(), lanc: [], pag: [], lotes: [], maps: {}, fech: [], emps: [], pend: [], cfg: { fechaDia: 6 } }; };
 var EMPS_INICIAIS = [['frutivita', 'FRUTIVITA'], ['sunvalley', 'SUNVALLEY'], ['ebft', 'EBFT'], ['grand-valle', 'GRAND VALLE'], ['labrunier', 'LABRUNIER']];
 function idb() { return new Promise(function (res, rej) { var r = indexedDB.open('organizador-campo', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
 function load() { return idb().then(function (d) { return new Promise(function (res) { var q = d.transaction('kv').objectStore('kv').get('db'); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; }); }).catch(function () { memOnly = true; return null; }); }
@@ -203,7 +203,7 @@ function persistLocal() {
 }
 /* ================= banco compartilhado (db) ================= */
 var RDB = null, dbMode = 'local', TAB = 't' + Math.random().toString(36).slice(2), srv = null, syncing = null, dirty = false, dbNote = '', dbReady = false, lastSig = '';
-var COLS = ['colabs', 'lotes', 'fech', 'emps'], BUCK = ['lanc', 'pag'], USER = null, denied = false, deferredPrompt = null;
+var COLS = ['colabs', 'lotes', 'fech', 'emps', 'pend'], BUCK = ['lanc', 'pag'], USER = null, denied = false, deferredPrompt = null;
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredPrompt = e; });
 window.addEventListener('appinstalled', function () { deferredPrompt = null; toast('App instalado!'); });
 function waitFB() { return new Promise(function (res) { if (window.FB) return res(window.FB); window.addEventListener('fb-ready', function () { res(window.FB); }, { once: true }); setTimeout(function () { res(window.FB || null); }, 20000); }); }
@@ -271,6 +271,7 @@ function applyServer() {
   var sig = JSON.stringify(srv); if (sig === lastSig) return; lastSig = sig;
   var arr = function (col) { return Object.keys(srv[col]).map(function (id) { return clone(srv[col][id]); }); };
   DB.colabs = arr('colabs'); DB.lanc = arr('lanc').sort(byData); DB.pag = arr('pag').sort(byData); DB.fech = arr('fech').sort(byData);
+  DB.pend = arr('pend').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
   DB.emps = arr('emps').sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
   DB.lotes = arr('lotes').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
   if (srv.cfg) { DB.cfg = { fechaDia: srv.cfg.fechaDia != null ? srv.cfg.fechaDia : 6, seeds: clone(srv.cfg.seeds || {}) }; DB.maps = clone(srv.cfg.maps || {}); }
@@ -282,7 +283,7 @@ function softRender() {
   var y = window.scrollY; render(); window.scrollTo(0, y);
 }
 function startDb(db) {
-  RDB = db; dbMode = 'db'; srv = { colabs: {}, lotes: {}, fech: {}, emps: {}, lanc: {}, pag: {}, cfg: null };
+  RDB = db; dbMode = 'db'; srv = { colabs: {}, lotes: {}, fech: {}, emps: {}, pend: {}, lanc: {}, pag: {}, cfg: null };
   var need = COLS.concat(BUCK, ['cfg']), got = {}, done = false;
   return new Promise(function (resolve) {
     var finish = function () { if (done) return; done = true; resolve(); };
@@ -734,7 +735,7 @@ function vImportar() {
   setTop('Importar planilha');
   if (!imp) imp = { step: 'pick' };
   if (imp.step === 'pick') {
-    $('#app').innerHTML = '<div class="drop" id="drop"><div style="font-size:34px">⇪</div><b style="display:block;font-size:17px;margin:8px 0 4px">Envie a planilha do dia</b><div class="muted" style="font-size:13px;margin-bottom:16px">Excel (.xlsx, .xls) ou CSV</div><label class="btn pri" style="margin:0;text-transform:none;letter-spacing:0;font-size:15px;color:#fff">Escolher arquivo<input type="file" id="file" accept=".xlsx,.xls,.csv,.txt" hidden></label></div>' +
+    $('#app').innerHTML = htmlPendencias() + (DB.pend && DB.pend.length ? '<h2>Nova planilha</h2>' : '') + '<div class="drop" id="drop"><div style="font-size:34px">⇪</div><b style="display:block;font-size:17px;margin:8px 0 4px">Envie a planilha do dia</b><div class="muted" style="font-size:13px;margin-bottom:16px">Excel (.xlsx, .xls) ou CSV</div><label class="btn pri" style="margin:0;text-transform:none;letter-spacing:0;font-size:15px;color:#fff">Escolher arquivo<input type="file" id="file" accept=".xlsx,.xls,.csv,.txt" hidden></label></div>' +
       '<div class="card" style="margin-top:14px"><b>Como a planilha deve ser</b><p class="muted" style="margin:6px 0 0;font-size:13px;line-height:1.5">Uma linha por colaborador, com pelo menos: <b>nome</b>, <b>quantidade</b> (plantas) e <b>valor</b> (por planta ou total da linha). <b>Função</b> (Poda, Amarrio ou Desbrota) e <b>data</b> podem vir em colunas ou você escolhe uma vez na próxima tela. O app lembra como você mapeou as colunas.</p></div>';
     var drop = $('#drop');
     $('#file').addEventListener('change', function (e) { if (e.target.files[0]) readFile(e.target.files[0]); });
@@ -825,55 +826,139 @@ function buildItems() {
   }
   return { items: items, erros: erros };
 }
+function sugestoes(nome) {
+  var k = norm(nome), pk = k.split(' ');
+  return DB.colabs.filter(function (c) {
+    var a = norm(c.nome), pa = a.split(' ');
+    if (a === k) return false;
+    if (lev(a, k) <= 3) return true;
+    if (a.length > 3 && k.length > 3 && (a.indexOf(k) === 0 || k.indexOf(a) === 0)) return true;
+    return pa[0] === pk[0] && pa.length > 1 && pk.length > 1 && pa[pa.length - 1] === pk[pk.length - 1];
+  }).slice(0, 4);
+}
+function statusRes(r) {
+  if (r === 'skip') return '<span class="pill" style="background:var(--redl);color:var(--red)">✕ Recusado · não entra</span>';
+  if (r === 'new') return '<span class="pill">✓ Será cadastrado como novo</span>';
+  if (r && colabById(r)) return '<span class="pill">✓ Entra como ' + esc(colabById(r).nome) + '</span>';
+  return '<span class="pill a">⏳ Pendente · fica salvo para analisar depois</span>';
+}
+function botoesRes(e, cur, acao, k) {
+  var h = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">';
+  e.sug.forEach(function (c) { h += '<button type="button" class="btn sm' + (cur === c.id ? ' pri' : '') + '" data-act="' + acao + '" data-k="' + esc(k) + '" data-v="' + esc(c.id) + '">É ' + esc(c.nome) + '</button>'; });
+  h += '<button type="button" class="btn sm' + (cur === 'new' ? ' pri' : '') + '" data-act="' + acao + '" data-k="' + esc(k) + '" data-v="new">Aceitar como novo</button>';
+  h += '<button type="button" class="btn sm' + (cur === 'skip' ? ' danger' : ' red') + '" data-act="' + acao + '" data-k="' + esc(k) + '" data-v="skip">Recusar</button>';
+  h += '</div><select class="sel-outro" data-acao="' + acao + '" data-k="' + esc(k) + '" style="margin-top:8px"><option value="">É outro colaborador…</option>' +
+    DB.colabs.slice().sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (cur === c.id && !e.sug.some(function (x) { return x.id === c.id; }) ? ' selected' : '') + '>' + esc(c.nome) + '</option>'; }).join('') + '</select>';
+  return h;
+}
 function drawReview() {
   var b = imp.built, byKey = {}, order = [];
   b.items.forEach(function (it) { var k = norm(it.nome); if (!byKey[k]) { byKey[k] = { nome: it.nome, n: 0, total: 0, exact: colabByName(it.nome) }; order.push(k); } byKey[k].n++; byKey[k].total += it.total; });
   imp.keys = order; imp.byKey = byKey;
   order.forEach(function (k) {
     var e = byKey[k]; if (e.exact) { imp.res[k] = e.exact.id; return; }
-    e.sug = DB.colabs.filter(function (c) { var a = norm(c.nome); return lev(a, k) <= 2 || (a.length > 3 && k.length > 3 && (a.indexOf(k) === 0 || k.indexOf(a) === 0)); });
-    if (!(k in imp.res)) imp.res[k] = e.sug.length ? '' : 'new';
+    e.sug = sugestoes(e.nome);
+    if (!(k in imp.res)) imp.res[k] = '';
   });
+  var ok = order.filter(function (k) { return byKey[k].exact; }), duv = order.filter(function (k) { return !byKey[k].exact; });
+  var soma = function (ks) { return ks.reduce(function (a, k) { return a + byKey[k].total; }, 0); }, linhas = function (ks) { return ks.reduce(function (a, k) { return a + byKey[k].n; }, 0); };
+  var entra = order.filter(function (k) { var r = imp.res[k]; return r && r !== 'skip'; }), pendK = duv.filter(function (k) { return !imp.res[k]; }), recK = duv.filter(function (k) { return imp.res[k] === 'skip'; });
   var totalGeral = b.items.reduce(function (s, x) { return s + x.total; }, 0), dupLote = DB.lotes.filter(function (l) { return l.hash === b.hash; })[0];
-  var h = '<div class="note ok">Empresa: <b>' + esc(empNome(imp.emp)) + '</b></div><div class="grid"><div class="stat big"><small>Total desta planilha</small><b>' + brl(totalGeral) + '</b></div><div class="stat"><small>Linhas</small><b>' + b.items.length + '</b></div><div class="stat"><small>Colaboradores</small><b>' + order.length + '</b></div></div>';
-  if (dupLote) h += '<div class="note warn"><b>Atenção:</b> esta planilha é igual a uma importada em ' + fmtD(dupLote.em.slice(0, 10)) + ' (' + esc(dupLote.arquivo) + '). Importar de novo vai somar tudo duas vezes.<label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:inherit;margin:10px 0 0"><input type="checkbox" id="dup" style="width:auto"> Importar mesmo assim</label></div>';
-  var pend = order.filter(function (k) { return !byKey[k].exact; });
-  if (pend.length) {
-    h += '<h2>' + (pend.some(function (k) { return byKey[k].sug.length; }) ? 'Colaboradores novos ou parecidos' : 'Colaboradores novos (serão cadastrados)') + '</h2><div class="card">';
-    pend.forEach(function (k, i) {
+  var h = '<div class="note ok">Empresa: <b>' + esc(empNome(imp.emp)) + '</b> · ' + esc(imp.file) + '</div>';
+  h += '<div class="grid"><div class="stat big"><small>Vai entrar agora</small><b>' + brl(soma(entra)) + '</b></div><div class="stat"><small>Reconhecidos</small><b>' + ok.length + '</b></div><div class="stat"><small>Para analisar</small><b>' + duv.length + '</b></div></div>';
+  if (dupLote) h += '<div class="note warn"><b>Atenção:</b> esta planilha é igual a uma importada em ' + fmtD(dupLote.em.slice(0, 10)) + ' (' + esc(dupLote.arquivo) + '). Importar de novo vai somar tudo duas vezes.<label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:inherit;margin:10px 0 0"><input type="checkbox" id="dup" style="width:auto"' + (imp.dupOk ? ' checked' : '') + '> Importar mesmo assim</label></div>';
+  if (duv.length) {
+    h += '<h2>⚠️ Precisa da sua análise (' + duv.length + ')</h2><div class="hint" style="margin:-4px 4px 10px">Esses nomes não estão exatamente iguais no banco. Escolha o que fazer com cada um. O que ficar <b>pendente</b> não entra agora, mas fica salvo para analisar depois. O resto da planilha entra normalmente.</div>';
+    duv.forEach(function (k) {
       var e = byKey[k];
-      h += '<div style="padding:8px 0;' + (i ? 'border-top:1px solid var(--line)' : '') + '"><b>' + esc(e.nome) + '</b> <span class="muted" style="font-size:12px">· ' + e.n + ' linha(s) · ' + brl(e.total) + '</span>' +
-        (e.sug.length ? '<div class="pill a" style="margin-top:6px">Parecido com ' + esc(e.sug.map(function (c) { return c.nome; }).join(', ')) + '. Confirme:</div>' : '') +
-        (!e.sug.length ? '' : '<select data-res="' + esc(k) + '" style="margin-top:6px">' + (e.sug.length ? '<option value="">Escolha…</option>' : '') + '<option value="new"' + (imp.res[k] === 'new' ? ' selected' : '') + '>Cadastrar como colaborador novo</option>' +
-        DB.colabs.slice().sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (imp.res[k] === c.id ? ' selected' : '') + '>É ' + esc(c.nome) + '</option>'; }).join('') + '</select>') + '</div>';
+      h += '<div class="card" style="padding:14px 16px">' +
+        '<div style="margin-bottom:8px"><span class="pill a">' + (e.sug.length ? '⚠️ Parecido com: ' + esc(e.sug.map(function (c) { return c.nome; }).join(', ')) : '⚠️ Não encontrei no banco de dados') + '</span></div>' +
+        '<b style="font-size:16px">' + esc(e.nome) + '</b> <span class="muted" style="font-size:12px">· ' + e.n + (e.n > 1 ? ' linhas' : ' linha') + ' · ' + brl(e.total) + '</span>' +
+        '<div style="margin-top:8px">' + statusRes(imp.res[k]) + '</div>' + botoesRes(e, imp.res[k], 'imp-res', k) + '</div>';
     });
-    h += '</div>';
   }
-  var exact = order.filter(function (k) { return byKey[k].exact; });
-  h += '<h2>Resumo por colaborador</h2><div class="card scroll"><table><tr><th>Colaborador</th><th>Linhas</th><th>Total</th></tr>' + order.slice(0, 80).map(function (k) { var e = byKey[k]; return '<tr><td>' + esc(e.exact ? e.exact.nome : e.nome) + (e.exact ? '' : ' <span class="pill">novo</span>') + '</td><td>' + e.n + '</td><td>' + brl(e.total) + '</td></tr>'; }).join('') + '</table>' + (order.length > 80 ? '<div class="hint">…e mais ' + (order.length - 80) + ' colaboradores.</div>' : '') + '</div>';
-  if (b.erros.length) h += '<div class="note err"><b>' + b.erros.length + ' linha(s) não entram:</b><br>' + b.erros.slice(0, 12).map(function (e) { return 'Linha ' + e.ln + ': ' + esc(e.msg); }).join('<br>') + (b.erros.length > 12 ? '<br>…' : '') + '</div>';
+  h += '<h2>✓ Reconhecidos (' + ok.length + ')</h2>';
+  if (!ok.length) h += '<div class="card muted">Nenhum nome da planilha bateu exatamente com o banco.</div>';
+  else h += '<div class="card scroll"><table><tr><th>Colaborador</th><th>Linhas</th><th>Total</th></tr>' + ok.slice(0, 120).map(function (k) { var e = byKey[k]; return '<tr><td>' + esc(e.exact.nome) + '</td><td>' + e.n + '</td><td>' + brl(e.total) + '</td></tr>'; }).join('') + '</table></div>';
+  if (b.erros.length) h += '<div class="note err"><b>' + b.erros.length + ' linha(s) com erro não entram:</b><br>' + b.erros.slice(0, 12).map(function (e) { return 'Linha ' + e.ln + ': ' + esc(e.msg); }).join('<br>') + (b.erros.length > 12 ? '<br>…' : '') + '</div>';
+  h += '<div class="card" style="font-size:14px;line-height:1.7"><b>Ao tocar em Importar:</b><br>✓ Entram <b>' + linhas(entra) + ' linhas</b> · ' + brl(soma(entra)) + '<br>' +
+    (pendK.length ? '⏳ Ficam pendentes <b>' + pendK.length + '</b> (' + linhas(pendK) + ' linhas · ' + brl(soma(pendK)) + '), salvos em Importar → Pendências<br>' : '') +
+    (recK.length ? '✕ Recusados <b>' + recK.length + '</b> (' + linhas(recK) + ' linhas), não entram' : '') + '</div>';
   h += '<div id="why" class="hint" style="margin:12px 0 0"></div><div class="actions"><button class="btn" data-act="imp-back">Voltar</button><button class="btn pri" id="go" data-act="imp-confirm">Importar</button></div>';
   $('#app').innerHTML = h;
-  document.querySelectorAll('[data-res]').forEach(function (s) { s.addEventListener('change', function () { imp.res[s.getAttribute('data-res')] = s.value; gate(); }); });
-  var d = $('#dup'); if (d) d.addEventListener('change', gate);
-  imp.hasDup = !!dupLote; gate(); void exact;
+  document.querySelectorAll('.sel-outro').forEach(function (sl) { sl.addEventListener('change', function () { if (!sl.value) return; imp.res[sl.getAttribute('data-k')] = sl.value; redrawReview(); }); });
+  var d = $('#dup'); if (d) d.addEventListener('change', function () { imp.dupOk = d.checked; gate(); });
+  imp.hasDup = !!dupLote; imp.nEntra = entra.length; imp.nPend = pendK.length; gate(); void totalGeral;
 }
+function redrawReview() { var y = window.scrollY; drawReview(); window.scrollTo(0, y); }
 function gate() {
-  var unresolved = imp.keys.some(function (k) { return imp.res[k] === '' || imp.res[k] == null; }), dupOk = !imp.hasDup || ($('#dup') && $('#dup').checked), none = !imp.built.items.length;
+  var dupOk = !imp.hasDup || ($('#dup') && $('#dup').checked), nada = !imp.nEntra && !imp.nPend;
   var btn = $('#go'); if (!btn) return;
-  btn.disabled = unresolved || !dupOk || none;
-  $('#why').textContent = none ? 'Nenhuma linha válida para importar.' : unresolved ? 'Confirme os colaboradores parecidos acima para continuar.' : !dupOk ? 'Marque “Importar mesmo assim” para continuar.' : '';
+  btn.disabled = !dupOk || nada;
+  $('#why').textContent = !imp.built.items.length ? 'Nenhuma linha válida para importar.' : nada ? 'Tudo foi recusado: não há nada para importar.' : !dupOk ? 'Marque “Importar mesmo assim” para continuar.' : '';
 }
 function confirmImport() {
-  var b = imp.built, loteId = uid(), ids = {}, novos = 0;
-  imp.keys.forEach(function (k) { var r = imp.res[k]; if (r === 'new') { ids[k] = addColab(imp.byKey[k].nome).id; novos++; } else ids[k] = r; });
-  b.items.forEach(function (it) { ensureServ(it.serv); DB.lanc.push(mkLanc(ids[norm(it.nome)], it.serv, it.data, it.qtd, it.vu, loteId, imp.emp)); });
-  var total = b.items.reduce(function (s, x) { return s + x.total; }, 0);
-  DB.lotes.push({ id: loteId, arquivo: imp.file, em: new Date().toISOString(), n: b.items.length, total: total, hash: b.hash, emp: imp.emp });
+  var b = imp.built, loteId = uid(), ids = {}, novos = 0, nOk = 0, tOk = 0, nP = 0, nR = 0, agora = new Date().toISOString();
+  imp.keys.forEach(function (k) {
+    var r = imp.res[k];
+    if (r === 'new') { var ja = colabByName(imp.byKey[k].nome); ids[k] = ja ? ja.id : addColab(imp.byKey[k].nome).id; if (!ja) novos++; }
+    else if (r && r !== 'skip') ids[k] = r;
+  });
+  b.items.forEach(function (it) {
+    var k = norm(it.nome), r = imp.res[k];
+    if (r === 'skip') { nR++; return; }
+    if (ids[k]) { DB.lanc.push(mkLanc(ids[k], it.serv, it.data, it.qtd, it.vu, loteId, imp.emp)); nOk++; tOk += it.total; return; }
+    DB.pend.push({ id: uid(), nome: it.nome, emp: imp.emp, serv: it.serv, data: it.data, qtd: it.qtd, vu: it.vu, total: it.total, lote: loteId, arquivo: imp.file, em: agora }); nP++;
+  });
+  DB.lotes.push({ id: loteId, arquivo: imp.file, em: agora, n: nOk, total: tOk, hash: b.hash, emp: imp.emp, pend: nP });
   DB.maps[hash(headers().map(norm).join('|'))] = { map: imp.map, mode: imp.mode };
   save(); imp = null;
-  toast('Importado: ' + b.items.length + ' linhas · ' + brl(total) + (novos ? ' · ' + novos + ' colaborador(es) novo(s)' : ''));
-  location.hash = '#/';
+  toast('Importado: ' + nOk + ' linhas · ' + brl(tOk) + (nP ? ' · ' + nP + ' pendente(s)' : '') + (novos ? ' · ' + novos + ' novo(s)' : ''));
+  if (nP) { location.hash = '#/importar'; render(); } else location.hash = '#/';
+}
+
+/* ---------- Pendências de importação ---------- */
+function gruposPend() {
+  var g = {}, ord = [];
+  (DB.pend || []).forEach(function (p) { var k = norm(p.nome); if (!g[k]) { g[k] = { k: k, nome: p.nome, itens: [], total: 0, arqs: {} }; ord.push(k); } g[k].itens.push(p); g[k].total += p.total; g[k].arqs[p.arquivo] = 1; });
+  return ord.map(function (k) { return g[k]; });
+}
+function htmlPendencias() {
+  var gs = gruposPend(); if (!gs.length) return '';
+  var h = '<h2>⏳ Pendências de importação (' + gs.length + ')</h2><div class="hint" style="margin:-4px 4px 10px">Nomes que não reconheci com certeza. Nada disso entrou nos valores ainda.</div>';
+  gs.forEach(function (g) {
+    var sug = sugestoes(g.nome);
+    h += '<div class="row" style="align-items:flex-start"><div class="av" style="background:var(--ambl);color:var(--amb)">!</div><div class="t"><b>' + esc(g.nome) + '</b><small>' + g.itens.length + (g.itens.length > 1 ? ' linhas' : ' linha') + ' · ' + esc(Object.keys(g.arqs).join(', ')) + '<br>' + (sug.length ? 'Parecido com ' + esc(sug.map(function (c) { return c.nome; }).join(', ')) : 'Não encontrado no banco') + '</small></div><div style="text-align:right"><div class="v">' + brl(g.total) + '</div><button class="btn sm pri" data-act="pend-abrir" data-k="' + esc(g.k) + '" style="margin-top:6px">Analisar</button></div></div>';
+  });
+  return h;
+}
+function abrirPend(k) {
+  var g = gruposPend().filter(function (x) { return x.k === k; })[0]; if (!g) { mclose(); return; }
+  var e = { sug: sugestoes(g.nome) };
+  var h = '<h3>Analisar pendência</h3><div class="note warn" style="margin:8px 0">' + (e.sug.length ? '⚠️ <b>' + esc(g.nome) + '</b> parece com: ' + esc(e.sug.map(function (c) { return c.nome; }).join(', ')) : '⚠️ <b>' + esc(g.nome) + '</b> não foi encontrado no banco de dados.') + '</div>';
+  h += '<div style="max-height:34vh;overflow:auto">' + g.itens.map(function (p) { return '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>' + esc(p.serv || '') + '</b><small>' + fmtQ(p.qtd) + ' pl. × ' + fmtU(p.vu) + ' · ' + esc(empNome(p.emp)) + '</small></div><div class="v pos">' + brl(p.total) + '</div></div>'; }).join('') + '</div>';
+  h += '<div class="hint" style="margin-top:10px">Escolha: é um colaborador que já existe, é alguém novo (cadastrar), ou recusar (apaga estas linhas).</div>' + botoesRes(e, '', 'pend-res', k);
+  h += '<div class="actions"><button type="button" class="btn" data-act="mclose">Deixar pendente</button></div>';
+  modal(h);
+  document.querySelectorAll('#modal .sel-outro').forEach(function (sl) { sl.addEventListener('change', function () { if (sl.value) resolverPend(k, sl.value); }); });
+}
+function resolverPend(k, v) {
+  var g = gruposPend().filter(function (x) { return x.k === k; })[0]; if (!g) return;
+  var faz = function () {
+    var ids = g.itens.map(function (p) { return p.id; }), cid = null, n = 0, t = 0;
+    if (v !== 'skip') {
+      if (v === 'new') { var ja = colabByName(g.nome); cid = ja ? ja.id : addColab(g.nome).id; } else cid = v;
+      g.itens.forEach(function (p) {
+        DB.lanc.push(mkLanc(cid, p.serv, p.data, p.qtd, p.vu, p.lote, p.emp)); n++; t += p.total;
+        var lo = DB.lotes.filter(function (x) { return x.id === p.lote; })[0]; if (lo) { lo.n = (lo.n || 0) + 1; lo.total = (lo.total || 0) + p.total; lo.pend = Math.max(0, (lo.pend || 0) - 1); }
+      });
+    } else g.itens.forEach(function (p) { var lo = DB.lotes.filter(function (x) { return x.id === p.lote; })[0]; if (lo) lo.pend = Math.max(0, (lo.pend || 0) - 1); });
+    DB.pend = DB.pend.filter(function (p) { return ids.indexOf(p.id) < 0; });
+    save(); mclose(); render();
+    toast(v === 'skip' ? 'Recusado: ' + g.nome + ' (' + g.itens.length + ' linhas apagadas)' : 'Adicionado: ' + n + ' linhas · ' + brl(t) + ' para ' + colabById(cid).nome);
+  };
+  if (v === 'skip') ask('Recusar ' + g.nome + '? As ' + g.itens.length + ' linhas dele (' + brl(g.total) + ') serão apagadas e não entram.', 'Recusar', true).then(function (ok) { if (ok) faz(); });
+  else faz();
 }
 
 /* ---------- Mais ---------- */
@@ -998,6 +1083,9 @@ document.addEventListener('click', function (e) {
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok2, function () { prompt('Copie a chave Pix:', txt); });
     else prompt('Copie a chave Pix:', txt);
   }
+  else if (act === 'imp-res') { imp.res[a.getAttribute('data-k')] = a.getAttribute('data-v'); redrawReview(); }
+  else if (act === 'pend-abrir') abrirPend(a.getAttribute('data-k'));
+  else if (act === 'pend-res') resolverPend(a.getAttribute('data-k'), a.getAttribute('data-v'));
   else if (act === 'emp-per' || act === 'emp-modo') { EMPV[act === 'emp-per' ? 'per' : 'modo'] = a.getAttribute('data-v'); try { localStorage.setItem('empView', JSON.stringify(EMPV)); } catch (x) {} if (route().name === 'empresa') vEmpresa(route().id); else vHome(); }
   else if (act === 'emp-edit') abrirLancsColab(id, a.getAttribute('data-emp'));
   else if (act === 'lanc-edit') abrirEdicaoLanc(id, a.getAttribute('data-solo') === '1');
@@ -1034,7 +1122,7 @@ document.addEventListener('click', function (e) {
   else if (act === 'del-serv') { DB.servicos.splice(parseInt(a.getAttribute('data-i'), 10), 1); save(); render(); }
   else if (act === 'del-lote') {
     var l = DB.lotes.filter(function (x) { return x.id === id; })[0];
-    ask('Desfazer a importação “' + l.arquivo + '”? Remove as ' + l.n + ' linhas dela (' + brl(l.total) + '). Os colaboradores cadastrados por ela continuam cadastrados.', 'Desfazer', true).then(function (ok) { if (!ok) return; DB.lanc = DB.lanc.filter(function (x) { return x.lote !== id; }); DB.lotes = DB.lotes.filter(function (x) { return x.id !== id; }); save(); render(); toast('Importação desfeita'); });
+    ask('Desfazer a importação “' + l.arquivo + '”? Remove as ' + l.n + ' linhas dela (' + brl(l.total) + '). Os colaboradores cadastrados por ela continuam cadastrados.', 'Desfazer', true).then(function (ok) { if (!ok) return; DB.lanc = DB.lanc.filter(function (x) { return x.lote !== id; }); DB.pend = (DB.pend || []).filter(function (x) { return x.lote !== id; }); DB.lotes = DB.lotes.filter(function (x) { return x.id !== id; }); save(); render(); toast('Importação desfeita'); });
   }
   else if (act === 'export-xlsx') exportXlsx();
   else if (act === 'backup') { download('backup-gestao-renascer-' + today() + '.json', new Blob([JSON.stringify(DB)], { type: 'application/json' })); toast('Backup baixado'); }
@@ -1189,7 +1277,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 17;
+var APP_VERSAO = 18;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
