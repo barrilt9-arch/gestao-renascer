@@ -87,6 +87,9 @@
   #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(8px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:99px;font-size:14px;font-weight:700;z-index:80;opacity:0;pointer-events:none;transition:.25s;max-width:90vw;text-align:center}
   #toast.show{opacity:1;transform:translateX(-50%)}
   #modal[hidden]{display:none}
+  .mvoltar{display:inline-flex;align-items:center;gap:4px;background:none;border:0;color:#4ade80;font-weight:700;font-size:16px;font-family:inherit;padding:8px 14px 8px 10px;margin:0 0 6px -4px;border-radius:999px;background:rgba(74,222,128,.12);cursor:pointer}
+  .row.flash{animation:flashrow 1.6s ease}
+  @keyframes flashrow{0%,40%{box-shadow:0 0 0 3px #4ade80;transform:scale(1.015)}100%{box-shadow:0 0 0 0 transparent;transform:none}}
   .mback{position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);z-index:60;display:flex;align-items:flex-end;justify-content:center}
   .mbox{background:var(--card);border:1px solid var(--line);width:100%;max-width:520px;border-radius:28px 28px 0 0;padding:22px 18px calc(22px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
   @media(min-width:700px){.mback{align-items:center}.mbox{border-radius:28px}}
@@ -402,7 +405,10 @@ function ask(msg, okLabel, danger) {
     a.querySelector('.mback').onclick = function (e) { if (e.target.classList.contains('mback')) done(false); };
   });
 }
-function mclose() { var m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
+var voltaCid = null;
+function mclose() { var m = $('#modal'); m.hidden = true; m.innerHTML = ''; if (voltaCid) { var vc = voltaCid; voltaCid = null; setTimeout(function () { destacarLinha(vc); }, 40); } }
+function destacarLinha(cid) { var el = document.querySelector('#lste .row[data-id="' + cid + '"]'); if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+function barraVoltar(cid) { voltaCid = cid; return '<button type="button" class="mvoltar" data-act="mclose">‹ Voltar para a lista</button>'; }
 function route() { var h = location.hash.replace(/^#\/?/, '').split('?')[0].split('/'); return { name: h[0] || 'home', id: h[1] }; }
 function qp(k) { var m = (location.hash.split('?')[1] || '').match(new RegExp('(?:^|&)' + k + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : ''; }
 
@@ -637,7 +643,7 @@ function abrirFichaMulti(cid, emp) {
   if (!carrinho || carrinho.cid !== cid || carrinho.emp !== emp) { var sv0 = lastServ[emp] || SERVS[0], v0 = ultimoVu(emp, sv0); carrinho = { cid: cid, emp: emp, itens: [], data: today(), serv: sv0, vu: v0 != null ? String(v0).replace('.', ',') : '' }; }
   var K = carrinho, tot = 0, nL = 0;
   K.itens.forEach(function (it) { if (!it.falta) { tot += it.total; nL++; } });
-  var h = '<h3>Lançar produção</h3><div class="note ok" style="margin:8px 0 4px"><b>' + esc(c.nome) + '</b><br>' + esc(empNome(emp)) + '</div>' + chaveFicha(cid, emp);
+  var h = barraVoltar(cid) + '<h3>Lançar produção</h3><div class="note ok" style="margin:8px 0 4px"><b>' + esc(c.nome) + '</b><br>' + esc(empNome(emp)) + '</div>' + chaveFicha(cid, emp);
   h += '<form data-form="cart-add" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '" autocomplete="off" class="card" style="margin:10px 0 0;padding:12px 14px">';
   h += '<div class="two"><div><label style="margin-top:0">Dia</label><input type="date" name="data" value="' + esc(K.data) + '" max="' + today() + '" required></div><div><label style="margin-top:0">Função</label><select name="serv">' + SERVS.map(function (x) { return '<option' + (x === K.serv ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div></div>';
   h += '<div id="ct-ja" class="hint" style="margin:6px 2px 0"></div>';
@@ -684,7 +690,7 @@ function abrirFichaProd(cid, emp) {
   if (fichaModo === 'pag') return abrirPainelColabEmp(cid, emp);
   var c = colabById(cid); if (!c || !empById(emp)) return;
   var x = empResumo(emp).list.filter(function (y) { return y.c.id === cid; })[0], sv0 = lastServ[emp] || SERVS[0], vu0 = ultimoVu(emp, sv0);
-  modal('<h3>Lançar produção</h3>' + chaveFicha(cid, emp) +
+  modal(barraVoltar(cid) + '<h3>Lançar produção</h3>' + chaveFicha(cid, emp) +
     '<div class="note ok" style="margin:8px 0 4px"><b>' + esc(c.nome) + '</b><br>' + esc(empNome(emp)) + (x && x.pagar > 0 ? ' · a receber aqui: <b>' + brl(x.pagar) + '</b>' : '') + '</div>' +
     '<form data-form="emp-lanc" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '" autocomplete="off">' +
     '<label>Função</label><select name="serv">' + SERVS.map(function (s) { return '<option value="' + esc(s) + '"' + (s === sv0 ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '</select>' +
@@ -708,7 +714,7 @@ function abrirLancsColab(cid, emp) {
   ctxLancs = { cid: cid, emp: emp };
   var ls = DB.lanc.filter(function (l) { return l.c === cid && (l.emp || '') === emp; }).sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : 0; });
   var tot = ls.reduce(function (a, l) { return a + l.total; }, 0);
-  var h = '<h3>Lançamentos</h3><div class="note ok" style="margin:8px 0 6px"><b>' + esc(c.nome) + '</b><br>' + esc(empNome(emp)) + ' · ' + ls.length + (ls.length === 1 ? ' lançamento' : ' lançamentos') + ' · ' + brl(tot) + '</div>';
+  var h = barraVoltar(cid) + '<h3>Lançamentos</h3><div class="note ok" style="margin:8px 0 6px"><b>' + esc(c.nome) + '</b><br>' + esc(empNome(emp)) + ' · ' + ls.length + (ls.length === 1 ? ' lançamento' : ' lançamentos') + ' · ' + brl(tot) + '</div>';
   h += '<div class="hint" style="margin:0 2px 6px">Toque no lápis para corrigir ou na lixeira para apagar.</div>';
   if (!ls.length) h += '<div class="empty">Nenhum lançamento nesta empresa.</div>';
   else h += '<div style="max-height:52vh;overflow:auto;margin:0 -4px;padding:0 4px">' + ls.map(function (l) {
@@ -744,7 +750,7 @@ function abrirPainelColabEmp(cid, emp) {
   var porTudo = {}; DB.lanc.forEach(function (l) { if (l.c === cid && l.emp === emp) { var f = porTudo[l.serv || 'Sem função'] || (porTudo[l.serv || 'Sem função'] = { q: 0, t: 0 }); f.q += l.qtd; f.t += l.total; } });
   var ultPag = DB.pag.filter(function (p) { return p.c === cid && p.emp === emp; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; })[0];
   var deve = x.pagarAll || 0, tel = c.tel || '', d = soDigitos(tel), wa = d ? (d.length <= 11 ? '55' + d : d) : '';
-  var h = '<h3>Pagamento</h3><div class="note ok" style="margin:8px 0 4px"><b>' + esc(c.nome) + '</b><br>' + esc(e.nome) + '</div>' + chaveFicha(cid, emp);
+  var h = barraVoltar(cid) + '<h3>Pagamento</h3><div class="note ok" style="margin:8px 0 4px"><b>' + esc(c.nome) + '</b><br>' + esc(e.nome) + '</div>' + chaveFicha(cid, emp);
   h += deve > 0
     ? '<div class="stat big" style="margin:12px 0"><small>A receber nesta empresa</small><b>' + brl(deve) + '</b></div>'
     : '<div class="stat big azul" style="margin:12px 0"><small>' + (x.prodAll > 0 ? 'Tudo pago nesta empresa' : 'Nada lançado nesta empresa') + '</small><b>' + (x.prodAll > 0 ? '✓ Pago' : brl(0)) + '</b></div>';
@@ -1651,8 +1657,10 @@ function render() {
   document.querySelectorAll('#nav a').forEach(function (a) { var n = a.getAttribute('data-r'); a.classList.toggle('on', n === r.name || (n === 'colabs' && r.name === 'colab') || (n === 'home' && (r.name === 'empresa' || r.name === 'empresas'))); });
   if (r.name !== 'importar' && imp && imp.step === 'pick') imp = null;
   ({ home: vHome, colabs: vColabs, colab: function () { vColab(r.id); }, importar: vImportar, lancar: vLancar, mais: vMais, semana: function () { vSemana(r.id); }, empresas: vHome, empresa: function () { vEmpresa(r.id); } }[r.name] || vHome)();
-  if (r.name !== 'colab') window.scrollTo(0, 0);
+  if (r.name !== 'colab' && location.hash !== ultimaRota) window.scrollTo(0, 0);
+  ultimaRota = location.hash;
 }
+var ultimaRota = null;
 window.addEventListener('hashchange', function () { mclose(); render(); });
 
 function showLogin() {
@@ -1701,7 +1709,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 28;
+var APP_VERSAO = 29;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
