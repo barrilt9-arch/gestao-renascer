@@ -205,6 +205,7 @@ function persistLocal() {
 }
 /* ================= banco compartilhado (db) ================= */
 var RDB = null, dbMode = 'local', TAB = 't' + Math.random().toString(36).slice(2), srv = null, syncing = null, dirty = false, dbNote = '', dbReady = false, lastSig = '';
+var base = null;
 var COLS = ['colabs', 'lotes', 'fech', 'emps', 'pend'], BUCK = ['lanc', 'pag'], USER = null, denied = false, deferredPrompt = null;
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredPrompt = e; });
 window.addEventListener('appinstalled', function () { deferredPrompt = null; toast('App instalado!'); });
@@ -230,23 +231,27 @@ function pool(ops, n) {
   for (var k = 0; k < Math.min(n, ops.length); k++) ws.push(next());
   return Promise.all(ws);
 }
+function cfgAtual() { return { fechaDia: fechaDia(), maps: DB.maps || {}, seeds: (DB.cfg && DB.cfg.seeds) || {} }; }
+function retrato() { var b = {}; COLS.concat(BUCK).forEach(function (col) { var m = {}; (DB[col] || []).forEach(function (x) { m[x.id] = clone(x); }); b[col] = m; }); b.cfg = clone(cfgAtual()); return b; }
 function syncOnce() {
-  var ops = [];
+  var ops = [], B = base || {};
+  COLS.concat(BUCK).forEach(function (col) { if (!B[col]) B[col] = {}; });
   COLS.forEach(function (col) {
     var cur = {}; (DB[col] || []).forEach(function (x) { cur[x.id] = x; });
-    Object.keys(cur).forEach(function (id) { var j = JSON.stringify(cur[id]); if (!srv[col][id] || JSON.stringify(srv[col][id]) !== j) { var body = JSON.parse(j); ops.push(function () { return RDB.doc(col + '/' + id).set(body); }); } });
-    Object.keys(srv[col]).forEach(function (id) { if (!cur[id]) ops.push(function () { return RDB.doc(col + '/' + id).delete(); }); });
+    Object.keys(cur).forEach(function (id) { var j = JSON.stringify(cur[id]); if (!B[col][id] || JSON.stringify(B[col][id]) !== j) { var body = JSON.parse(j); ops.push(function () { return RDB.doc(col + '/' + id).set(body); }); } });
+    Object.keys(B[col]).forEach(function (id) { if (!cur[id]) ops.push(function () { return RDB.doc(col + '/' + id).delete(); }); });
   });
   BUCK.forEach(function (col) {
     var cur = {}, groups = {}, key = function (x) { return x && x.data ? x.data : 'sem-data'; };
     var g = function (k) { return groups[k] || (groups[k] = { add: [], del: [] }); };
     (DB[col] || []).forEach(function (x) { cur[x.id] = x; });
-    Object.keys(cur).forEach(function (id) { var x = cur[id], o = srv[col][id]; if (o && JSON.stringify(o) === JSON.stringify(x)) return; if (o && key(o) !== key(x)) g(key(o)).del.push(id); g(key(x)).add.push(clone(x)); });
-    Object.keys(srv[col]).forEach(function (id) { if (!cur[id]) g(key(srv[col][id])).del.push(id); });
+    Object.keys(cur).forEach(function (id) { var x = cur[id], o = B[col][id]; if (o && JSON.stringify(o) === JSON.stringify(x)) return; if (o && key(o) !== key(x)) g(key(o)).del.push(id); g(key(x)).add.push(clone(x)); });
+    Object.keys(B[col]).forEach(function (id) { if (!cur[id]) g(key(B[col][id])).del.push(id); });
     Object.keys(groups).forEach(function (k) { ops.push(function () { return bucketWrite(col, k, groups[k]); }); });
   });
-  var cb = JSON.stringify({ fechaDia: fechaDia(), maps: DB.maps || {}, seeds: (DB.cfg && DB.cfg.seeds) || {} });
-  if (!srv.cfg || cb !== JSON.stringify({ fechaDia: srv.cfg.fechaDia, maps: srv.cfg.maps || {}, seeds: srv.cfg.seeds || {} })) { var body = JSON.parse(cb); ops.push(function () { return RDB.doc('cfg/geral').set(body); }); }
+  var cb = JSON.stringify(cfgAtual());
+  if (!B.cfg || cb !== JSON.stringify(B.cfg)) { var body = JSON.parse(cb); ops.push(function () { return RDB.doc('cfg/geral').set(body); }); }
+  base = retrato();
   return pool(ops, 4);
 }
 function bucketWrite(col, key, grp) {
@@ -270,13 +275,14 @@ function dbFail(e) {
 }
 function applyServer() {
   if (!srv || syncing || dirty) return;
-  var sig = JSON.stringify(srv); if (sig === lastSig) return; lastSig = sig;
+  var sig = JSON.stringify(srv); if (sig === lastSig && base) return; lastSig = sig;
   var arr = function (col) { return Object.keys(srv[col]).map(function (id) { return clone(srv[col][id]); }); };
   DB.colabs = arr('colabs'); DB.lanc = arr('lanc').sort(byData); DB.pag = arr('pag').sort(byData); DB.fech = arr('fech').sort(byData);
   DB.pend = arr('pend').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
   DB.emps = arr('emps').sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
   DB.lotes = arr('lotes').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
   if (srv.cfg) { DB.cfg = { fechaDia: srv.cfg.fechaDia != null ? srv.cfg.fechaDia : 6, seeds: clone(srv.cfg.seeds || {}) }; DB.maps = clone(srv.cfg.maps || {}); }
+  base = retrato(); if (!srv.cfg) base.cfg = null;
   if (dbReady) softRender();
 }
 function softRender() {
@@ -1130,10 +1136,16 @@ function gradeContinuar() {
 }
 
 /* ---------- Histórico de importações ---------- */
+function lotesTodos() {
+  var ls = (DB.lotes || []).slice(), tem = {}, orf = {};
+  ls.forEach(function (l) { tem[l.id] = 1; });
+  DB.lanc.concat(DB.pend || []).forEach(function (x) { if (!x.lote || tem[x.lote]) return; var o = orf[x.lote] || (orf[x.lote] = { id: x.lote, arquivo: 'Importação de ' + fmtD(x.data), em: x.data + 'T12:00:00', emp: x.emp || '', recuperada: true }); if (x.data < o.em.slice(0, 10)) o.em = x.data + 'T12:00:00'; });
+  return ls.concat(Object.keys(orf).map(function (k) { return orf[k]; }));
+}
 function resumoLote(id) { var n = 0, t = 0, cs = {}; DB.lanc.forEach(function (l) { if (l.lote === id) { n++; t += l.total; cs[l.c] = 1; } }); var p = (DB.pend || []).filter(function (x) { return x.lote === id; }).length; return { n: n, total: t, colabs: Object.keys(cs).length, pend: p }; }
 function fmtHora(iso) { try { var d = new Date(iso); return fmtD(ymd(d)) + ' às ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); } catch (x) { return fmtD(String(iso).slice(0, 10)); } }
 function htmlHistorico() {
-  var ls = (DB.lotes || []).slice().sort(function (a, b) { return a.em < b.em ? 1 : -1; });
+  var ls = lotesTodos().sort(function (a, b) { return a.em < b.em ? 1 : -1; });
   var h = '<h2 style="margin-top:22px">Histórico de importações' + (ls.length ? ' (' + ls.length + ')' : '') + '</h2>';
   if (!ls.length) return h + '<div class="card muted" style="font-size:14px">Nenhuma importação ainda. Tudo o que você importar aparece aqui, e dá para apagar uma importação inteira se ela estiver errada.</div>';
   var lim = histTudo ? ls.length : 8;
@@ -1141,7 +1153,7 @@ function htmlHistorico() {
     var r = resumoLote(l.id), ic = /^Imagem/.test(l.arquivo) ? '📷' : /^Texto/.test(l.arquivo) ? '📋' : '📄';
     h += '<div class="card" style="padding:14px 16px"><div style="display:flex;gap:12px;align-items:flex-start"><div class="av" style="flex:none;width:42px;height:42px;border-radius:14px;background:var(--gl);display:flex;align-items:center;justify-content:center;font-size:20px">' + ic + '</div>' +
       '<div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(l.arquivo) + '</b>' +
-      '<div class="muted" style="font-size:12px;margin-top:2px">' + fmtHora(l.em) + (l.emp ? ' · ' + esc(empNome(l.emp)) : '') + '</div>' +
+      '<div class="muted" style="font-size:12px;margin-top:2px">' + (l.recuperada ? 'feita por outro aparelho' : fmtHora(l.em)) + (l.emp ? ' · ' + esc(empNome(l.emp)) : '') + '</div>' +
       '<div style="font-size:13px;margin-top:6px"><b>' + r.n + (r.n === 1 ? ' linha' : ' linhas') + '</b> · ' + r.colabs + (r.colabs === 1 ? ' colaborador' : ' colaboradores') + ' · <b style="color:var(--g)">' + brl(r.total) + '</b>' + (r.pend ? ' · <span style="color:var(--amb)">' + r.pend + ' pendente(s)</span>' : '') + '</div></div></div>' +
       '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn sm" style="flex:1" data-act="lote-ver" data-id="' + esc(l.id) + '">Ver linhas</button><button class="btn sm red" style="flex:1" data-act="del-lote" data-id="' + esc(l.id) + '">Apagar importação</button></div></div>';
   });
@@ -1150,7 +1162,7 @@ function htmlHistorico() {
 }
 var histTudo = false;
 function verLote(id) {
-  var l = (DB.lotes || []).filter(function (x) { return x.id === id; })[0]; if (!l) return;
+  var l = lotesTodos().filter(function (x) { return x.id === id; })[0]; if (!l) return;
   var g = {}, ord = [];
   DB.lanc.forEach(function (x) { if (x.lote !== id) return; if (!g[x.c]) { g[x.c] = { n: 0, t: 0, q: 0 }; ord.push(x.c); } g[x.c].n++; g[x.c].t += x.total; g[x.c].q += x.qtd; });
   ord.sort(function (a, b) { var A = colabById(a), B = colabById(b); return (A ? A.nome : '').localeCompare(B ? B.nome : '', 'pt-BR'); });
@@ -1371,7 +1383,7 @@ document.addEventListener('click', function (e) {
   else if (act === 'imp-confirm') confirmImport();
   else if (act === 'del-serv') { DB.servicos.splice(parseInt(a.getAttribute('data-i'), 10), 1); save(); render(); }
   else if (act === 'del-lote') {
-    var lo = DB.lotes.filter(function (x) { return x.id === id; })[0]; if (!lo) return;
+    var lo = lotesTodos().filter(function (x) { return x.id === id; })[0]; if (!lo) return;
     var rl = resumoLote(id);
     ask('Apagar a importação “' + lo.arquivo + '”?\n\nVai tirar ' + rl.n + ' linhas (' + brl(rl.total) + ') de ' + rl.colabs + ' colaborador(es)' + (rl.pend ? ' e ' + rl.pend + ' pendência(s)' : '') + '. Os valores a receber voltam a ficar como antes dessa importação.\n\nOs colaboradores continuam cadastrados. Se alguém já foi pago por essa produção, vai aparecer como pago a mais.', 'Apagar importação', true).then(function (ok) {
       if (!ok) return;
@@ -1533,7 +1545,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 23;
+var APP_VERSAO = 24;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
