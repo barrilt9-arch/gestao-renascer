@@ -93,6 +93,12 @@
   .ed{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--g);cursor:pointer;padding:0}
   .ed.del{color:var(--red)}
   .nm{display:flex;align-items:center;gap:8px;min-width:0}.nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pasta .qtd{flex:none;min-width:34px;height:28px;padding:0 9px;border-radius:99px;background:var(--g);color:#fff;font-weight:900;font-size:14px;display:inline-flex;align-items:center;justify-content:center}
+  .pasta .chev{flex:none;font-size:18px;color:var(--muted);transition:transform .2s;margin-left:2px}
+  .pasta.aberta .chev{transform:rotate(180deg)}
+  .pasta.aberta{border-color:var(--g);margin-bottom:12px}
+  .gaveta{padding-left:10px;border-left:2px solid var(--gl);margin-left:8px;animation:abre .2s ease}
+  @keyframes abre{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
   .seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:4px;box-shadow:var(--shadow)}
   .seg button{flex:1;min-width:0;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:800;padding:10px 4px;border-radius:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .seg button.on{background:var(--g);color:#fff}
@@ -107,7 +113,7 @@
 <header class="top" id="top"></header>
 <main id="app"><div class="empty">Carregando…</div></main>
 <nav class="bottom" id="nav">
-  <a href="#/" data-r="home"><i>▦</i>Resumo</a>
+  <a href="#/" data-r="home"><i>▦</i>Empresas</a>
   <a href="#/colabs" data-r="colabs" style="font-size:8.5px;letter-spacing:0"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:2px auto 1px" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></i>Colaboradores</a>
   <a href="#/importar" data-r="importar"><i>⇪</i>Importar</a>
   <a href="#/mais" data-r="mais"><i>≡</i>Mais</a>
@@ -407,12 +413,24 @@ function rowsColabs(list, q) {
   }).join('');
 }
 
+var colabsAberto = false;
 function vColabs() {
   setTop('Colaboradores');
   var S = saldos(), list = DB.colabs.map(function (c) { return { c: c, s: S[c.id] }; });
   list.sort(function (a, b) { return a.c.nome.localeCompare(b.c.nome, 'pt-BR'); });
-  $('#app').innerHTML = '<button class="btn pri block" data-act="new-colab" style="margin-bottom:12px">＋ Novo colaborador</button>' +
-    (DB.colabs.length ? '<input class="search" id="q" placeholder="Buscar colaborador…"><div id="lst">' + rowsColabs(list, '') + '</div>' : '<div class="card empty"><b>Nenhum colaborador cadastrado</b>Cadastre aqui ou importe uma planilha.</div>');
+  var n = DB.colabs.length, nRec = list.filter(function (x) { return x.s.sal > 0; }).length;
+  var h = '<button class="btn pri block" data-act="new-colab" style="margin-bottom:12px">＋ Novo colaborador</button>';
+  h += '<div class="row pasta' + (colabsAberto ? ' aberta' : '') + '" role="button" tabindex="0" data-act="toggle-colabs" aria-expanded="' + colabsAberto + '" style="cursor:pointer">' +
+    '<div class="av" style="background:var(--gl);color:var(--g)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div>' +
+    '<div class="t"><b>Colaboradores</b><small>' + (n ? n + (n > 1 ? ' cadastrados' : ' cadastrado') + (nRec ? ' · ' + nRec + ' com valor a receber' : '') : 'Nenhum cadastrado ainda') + '</small></div>' +
+    '<span class="qtd">' + n + '</span><span class="chev">▾</span></div>';
+  if (colabsAberto) {
+    h += '<div class="gaveta">';
+    if (n) h += '<input class="search" id="q" placeholder="Buscar colaborador…"><div id="lst">' + rowsColabs(list, '') + '</div>';
+    else h += '<div class="card empty"><b>Nenhum colaborador cadastrado</b>Toque em “Novo colaborador” para começar.</div>';
+    h += '</div>';
+  }
+  $('#app').innerHTML = h;
   var q = $('#q'); if (q) q.addEventListener('input', function () { $('#lst').innerHTML = rowsColabs(list, q.value); });
 }
 
@@ -921,6 +939,7 @@ document.addEventListener('click', function (e) {
   }
   else if (act === 'seed-emps') { var nA = 0; EMPS_INICIAIS.forEach(function (x) { if (!empById(x[0]) && !empByName(x[1])) { DB.emps.push({ id: x[0], nome: x[1] }); nA++; } }); save(); render(); toast(nA ? nA + ' empresa(s) adicionada(s)' : 'As empresas já estão cadastradas'); }
   else if (act === 'atualizar') buscarAtualizacao();
+  else if (act === 'toggle-colabs') { colabsAberto = !colabsAberto; vColabs(); }
   else if (act === 'emp-per' || act === 'emp-modo') { EMPV[act === 'emp-per' ? 'per' : 'modo'] = a.getAttribute('data-v'); try { localStorage.setItem('empView', JSON.stringify(EMPV)); } catch (x) {} if (route().name === 'empresa') vEmpresa(route().id); else vHome(); }
   else if (act === 'emp-edit') abrirLancsColab(id, a.getAttribute('data-emp'));
   else if (act === 'lanc-edit') abrirEdicaoLanc(id, a.getAttribute('data-solo') === '1');
@@ -1097,7 +1116,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 15;
+var APP_VERSAO = 16;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
