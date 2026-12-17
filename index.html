@@ -114,6 +114,7 @@
   .falta{flex:none;border:1px solid var(--line);background:var(--card);color:var(--muted);font:inherit;font-size:13px;font-weight:800;padding:10px 10px;border-radius:12px;cursor:pointer}
   .fdia.faltou .falta{background:var(--ambl);color:var(--amb);border-color:var(--amb)}
   .fdia.faltou .fq{opacity:.5}
+  .selo-pago{flex:none;align-self:center;font-size:12px;font-weight:900;color:#fff;background:#2563eb;border-radius:99px;padding:6px 11px}
   .seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:4px;box-shadow:var(--shadow)}
   .seg button{flex:1;min-width:0;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:800;padding:10px 4px;border-radius:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .seg button.on{background:var(--g);color:#fff}
@@ -603,7 +604,7 @@ function vEmpresa(id) {
     var todos = semEmp ? R.list.map(function (x) { return x.c; }) : DB.colabs.slice();
     todos.sort(function (a, b) { var pa = (porId[a.id] || {}).pagar || 0, pb = (porId[b.id] || {}).pagar || 0; return (pb > 0) - (pa > 0) || pb - pa || a.nome.localeCompare(b.nome, 'pt-BR'); });
     h += '<h2>Colaboradores</h2>';
-    if (!semEmp) h += '<div class="hint" style="margin:-4px 4px 10px">Toque em um colaborador para lançar a produção dele nesta empresa.</div>';
+    if (!semEmp) h += '<div class="hint" style="margin:-4px 4px 10px">Toque em um colaborador para ver o valor dele, confirmar o pagamento ou lançar produção.</div>';
     if (todos.length > 6) h += '<input class="search" id="qe" placeholder="Buscar colaborador…">';
     if (!todos.length) h += '<div class="card empty"><b>Nenhum colaborador cadastrado</b>Toque em “Novo colaborador” para começar.</div>';
     h += '<div id="lste">';
@@ -611,9 +612,9 @@ function vEmpresa(id) {
       var x = porId[c.id], tem = x && (x.prod > 0 || x.pagar > 0);
       var det = tem ? Object.keys(x.por).map(function (f) { return esc(f) + ': ' + fmtQ(x.por[f].qtd) + ' pl. · ' + brl(x.por[f].total); }).join('<br>') : 'Sem produção ' + nomePer;
       if (tem && ini && x.pagarAll > x.pagar) det += (det ? '<br>' : '') + 'Pendente de antes: ' + brl(x.pagarAll - x.pagar);
-      var val = x && x.pagar > 0 ? '<div class="v pos">' + brl(x.pagar) + '</div>' : '<div class="v muted">' + (x && x.prod > 0 ? 'Pago' : '—') + '</div>';
+      var val = x && x.pagar > 0 ? '<div class="v pos">' + brl(x.pagar) + '</div>' : (x && (x.prod > 0 || x.prodAll > 0) && x.pagarAll <= 0 ? '<span class="selo-pago">✓ Pago</span>' : '<div class="v muted">—</div>');
       if (semEmp) h += '<a class="row" data-nome="' + esc(norm(c.nome)) + '" href="#/colab/' + esc(c.id) + '" style="align-items:flex-start"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><small>' + det + '</small></div>' + val + '</a>';
-      else h += '<div class="row" role="button" tabindex="0" data-nome="' + esc(norm(c.nome)) + '" data-act="emp-lanc" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" style="align-items:flex-start;cursor:pointer"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b class="nm"><span>' + esc(c.nome) + '</span>' + (x && x.prodAll > 0 ? '<button type="button" class="ed" data-act="emp-edit" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" aria-label="Editar lançamentos de ' + esc(c.nome) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' : '') + '</b><small>' + det + '</small></div>' + val + '</div>';
+      else h += '<div class="row" role="button" tabindex="0" data-nome="' + esc(norm(c.nome)) + '" data-act="emp-painel" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" style="align-items:flex-start;cursor:pointer"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b class="nm"><span>' + esc(c.nome) + '</span>' + (x && x.prodAll > 0 ? '<button type="button" class="ed" data-act="emp-edit" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" aria-label="Editar lançamentos de ' + esc(c.nome) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' : '') + '</b><small>' + det + '</small></div>' + val + '</div>';
     });
     h += '</div>';
     if (!semEmp) h += '<button class="btn block" data-act="new-colab-emp" data-emp="' + esc(e.id) + '" style="margin-top:4px">＋ Novo colaborador</button>';
@@ -732,6 +733,33 @@ function abrirEdicaoLanc(lid, solo) {
   f.qtd.addEventListener('input', upd); f.vu.addEventListener('input', upd);
 }
 function voltarLancs() { if (ctxLancs) abrirLancsColab(ctxLancs.cid, ctxLancs.emp); else mclose(); }
+
+function abrirPainelColabEmp(cid, emp) {
+  var c = colabById(cid), e = empById(emp); if (!c || !e) { mclose(); return; }
+  var x = empResumo(emp).list.filter(function (y) { return y.c.id === cid; })[0] || { prodAll: 0, pagoAll: 0, pagarAll: 0, por: {} };
+  var porTudo = {}; DB.lanc.forEach(function (l) { if (l.c === cid && l.emp === emp) { var f = porTudo[l.serv || 'Sem função'] || (porTudo[l.serv || 'Sem função'] = { q: 0, t: 0 }); f.q += l.qtd; f.t += l.total; } });
+  var ultPag = DB.pag.filter(function (p) { return p.c === cid && p.emp === emp; }).sort(function (a, b) { return a.data < b.data ? 1 : -1; })[0];
+  var deve = x.pagarAll || 0, tel = c.tel || '', d = soDigitos(tel), wa = d ? (d.length <= 11 ? '55' + d : d) : '';
+  var h = '<h3>' + esc(c.nome) + '</h3><div class="muted" style="font-size:13px">' + esc(e.nome) + '</div>';
+  h += deve > 0
+    ? '<div class="stat big" style="margin:12px 0"><small>A receber nesta empresa</small><b>' + brl(deve) + '</b></div>'
+    : '<div class="stat big azul" style="margin:12px 0"><small>' + (x.prodAll > 0 ? 'Tudo pago nesta empresa' : 'Nada lançado nesta empresa') + '</small><b>' + (x.prodAll > 0 ? '✓ Pago' : brl(0)) + '</b></div>';
+  if (Object.keys(porTudo).length) h += '<div class="card" style="padding:6px 14px;margin-bottom:10px">' + Object.keys(porTudo).map(function (f) { return '<div class="tl"><div class="t"><b>' + esc(f) + '</b><small>' + fmtQ(porTudo[f].q) + ' plantas</small></div><div class="v">' + brl(porTudo[f].t) + '</div></div>'; }).join('') +
+    '<div class="tl"><div class="t"><b>Já pago nesta empresa</b></div><div class="v azul-t">' + brl(x.pagoAll || 0) + '</div></div></div>';
+  if (ultPag) h += '<div class="hint" style="margin:0 2px 10px">Último pagamento aqui: <b>' + fmtD(ultPag.data) + '</b> · ' + brl(ultPag.valor) + '</div>';
+  // dados para pagar
+  h += '<div class="card" style="padding:4px 14px 10px;margin-bottom:10px">' +
+    linhaFicha('💠', 'Chave Pix' + (c.pixTipo ? ' · ' + esc(c.pixTipo) : ''), c.pix || '', '<button type="button" class="btn sm" data-act="copiar-pix" data-id="' + esc(c.id) + '">Copiar</button>') +
+    linhaFicha('📞', 'Telefone / WhatsApp', tel, wa ? '<a class="btn sm" href="https://wa.me/' + esc(wa) + '" target="_blank" rel="noopener">WhatsApp</a>' : '') +
+    (c.pix || c.tel ? '' : '<div class="hint">Sem dados de pagamento. Preencha na ficha do colaborador.</div>') + '</div>';
+  if (deve > 0) h += '<form data-form="painel-pagar" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '" class="card" style="padding:12px 14px;margin-bottom:10px">' +
+    '<div class="two"><div><label style="margin-top:0">Valor pago (R$)</label><input name="valor" inputmode="decimal" value="' + (deve / 100).toFixed(2).replace('.', ',') + '"></div><div><label style="margin-top:0">Data</label><input type="date" name="data" value="' + today() + '"></div></div>' +
+    '<button class="btn pri block" type="submit" style="margin-top:12px;font-size:16px;padding:15px">✓ Confirmar pagamento</button>' +
+    '<div class="hint" style="text-align:center">Pode mudar o valor se for pagar só uma parte.</div></form>';
+  h += '<div style="display:flex;gap:8px"><button type="button" class="btn" style="flex:1" data-act="emp-lanc" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '">＋ Lançar produção</button>' + (x.prodAll > 0 ? '<button type="button" class="btn" style="flex:1" data-act="emp-edit" data-id="' + esc(cid) + '" data-emp="' + esc(emp) + '">✎ Lançamentos</button>' : '') + '</div>';
+  h += '<div class="actions" style="margin-top:10px"><button type="button" class="btn" data-act="mclose">Fechar</button><a class="btn" href="#/colab/' + esc(cid) + '">Ficha completa</a></div>';
+  modal(h);
+}
 
 /* ---------- Fechamento semanal ---------- */
 var DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -1424,6 +1452,7 @@ document.addEventListener('click', function (e) {
   else if (act === 'ficha-dias') { fichaDias = parseInt(a.getAttribute('data-v'), 10); abrirFichaMulti(id, a.getAttribute('data-emp')); }
   else if (act === 'ficha-falta') { var rw = a.closest('.fdia'), on = !rw.classList.contains('faltou'), inq = rw.querySelector('.fq'); rw.classList.toggle('faltou', on); inq.disabled = on; if (on) inq.value = ''; inq.placeholder = on ? 'faltou' : 'plantas'; a.textContent = on ? '✓ Faltou' : 'Faltou'; var fm = a.closest('form'); if (fm && fm.upd) fm.upd(); }
   else if (act === 'del-falta') { DB.faltas = (DB.faltas || []).filter(function (x) { return x.id !== id; }); save(); render(); toast('Falta apagada'); }
+  else if (act === 'emp-painel') abrirPainelColabEmp(id, a.getAttribute('data-emp'));
   else if (act === 'emp-lanc') abrirFichaProd(id, a.getAttribute('data-emp'));
   else if (act === 'new-colab-emp') modal('<h3>Novo colaborador</h3><div class="muted">Empresa: ' + esc(empNome(a.getAttribute('data-emp'))) + '</div><form data-form="new-colab-emp" data-emp="' + esc(a.getAttribute('data-emp')) + '" autocomplete="off"><label>Nome</label><input name="nome" required><div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Salvar e lançar</button></div></form>');
   else if (act === 'emp-fech') { fEmp = id; fsel = null; location.hash = '#/semana'; }
@@ -1492,6 +1521,17 @@ document.addEventListener('submit', function (e) {
     var mot = f.obs.value.trim();
     DB.pag.push({ id: uid(), c: id, data: f.data.value || today(), valor: Math.round(vv * 100), obs: 'Vale: ' + (mot || 'adiantamento'), tipo: 'vale', emp: f.emp.value || '' });
     save(); mclose(); render(); toast('Vale registrado · ' + brl(Math.round(vv * 100)));
+    return;
+  }
+  if (k === 'painel-pagar') {
+    var empP = f.getAttribute('data-emp'), vP = parseNum(f.valor.value), dP = f.data.value || today(), cP = colabById(id);
+    if (!(vP > 0)) { toast('Valor inválido'); return; }
+    var centsP = Math.round(vP * 100), xP = empResumo(empP).list.filter(function (y) { return y.c.id === id; })[0], deveP = xP ? xP.pagarAll : 0;
+    var gravarP = function () {
+      DB.pag.push({ id: uid(), c: id, data: dP, valor: centsP, obs: 'Pagamento ' + empNome(empP), emp: empP });
+      save(); render(); abrirPainelColabEmp(id, empP); toast('✓ Pago: ' + cP.nome + ' · ' + brl(centsP));
+    };
+    ask('Confirmar pagamento?\n\n' + cP.nome + '\n' + empNome(empP) + ' · ' + fmtD(dP) + '\nValor: ' + brl(centsP) + (centsP > deveP ? '\n\nAtenção: é mais do que ele tem a receber aqui (' + brl(deveP) + '). A diferença fica como adiantamento.' : ''), 'Confirmar pagamento').then(function (ok) { if (ok) gravarP(); });
     return;
   }
   if (k === 'cart-add') {
@@ -1645,7 +1685,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 26;
+var APP_VERSAO = 27;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
