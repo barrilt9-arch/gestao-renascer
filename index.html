@@ -476,7 +476,7 @@ var colabsAberto = false;
 function vColabs() {
   setTop('Colaboradores');
   var S = saldos(), list = DB.colabs.map(function (c) { return { c: c, s: S[c.id] }; });
-  list.sort(function (a, b) { return a.c.nome.localeCompare(b.c.nome, 'pt-BR'); });
+  list.sort(function (a, b) { return (b.s.sal > 0 ? b.s.sal : 0) - (a.s.sal > 0 ? a.s.sal : 0) || a.c.nome.localeCompare(b.c.nome, 'pt-BR'); });
   var n = DB.colabs.length, nRec = list.filter(function (x) { return x.s.sal > 0; }).length;
   var h = '<button class="btn pri block" data-act="new-colab" style="margin-bottom:12px">＋ Novo colaborador</button>';
   h += '<div class="row pasta' + (colabsAberto ? ' aberta' : '') + '" role="button" tabindex="0" data-act="toggle-colabs" aria-expanded="' + colabsAberto + '" style="cursor:pointer">' +
@@ -1811,7 +1811,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 35;
+var APP_VERSAO = 36;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
