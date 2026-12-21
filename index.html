@@ -452,9 +452,7 @@ function vHome() {
   var modoPago = EMPV.modo === 'pago', E = htmlEmpresas(ini, modoPago), total = ini ? E.soma : aPagar;
   var h = '<div class="seg" style="margin-bottom:12px">' + PERIODOS.map(function (p) { return '<button type="button" data-act="emp-per" data-v="' + p[0] + '"' + (per === p[0] ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div>';
   h += '<div class="seg chave" style="margin-bottom:14px"><button type="button" data-act="emp-modo" data-v="pagar"' + (!modoPago ? ' class="on"' : '') + '>A pagar · ' + brl(total) + '</button><button type="button" data-act="emp-modo" data-v="pago"' + (modoPago ? ' class="on azul"' : '') + '>Pago · ' + brl(pago) + '</button></div>';
-  h += '<div class="grid"><div class="stat big' + (modoPago ? ' azul' : '') + '"><small>' + (modoPago ? 'Pago ' : 'A pagar ') + (nomePer ? nomePer + ' ' : '') + '· todas as empresas</small><b>' + brl(modoPago ? pago : total) + '</b></div>' +
-    '<div class="stat"><small>Produzido ' + (nomePer || 'desde o início') + '</small><b>' + brl(prod) + '</b></div>' +
-    '<div class="stat"><small>' + (modoPago ? 'A pagar ' : 'Pago ') + (nomePer || 'desde o início') + '</small><b>' + brl(modoPago ? total : pago) + '</b></div></div>';
+  h += '<div class="grid"><div class="stat big' + (modoPago ? ' azul' : '') + '"><small>' + (modoPago ? 'Pago ' : 'A pagar ') + (nomePer ? nomePer + ' ' : '') + '· todas as empresas</small><b>' + brl(modoPago ? pago : total) + '</b></div></div>';
   if (!modoPago && ini && aPagar > total + 1) h += '<div class="note warn" style="display:flex;gap:10px;align-items:center"><div style="flex:1">Além disso, há <b>' + brl(aPagar - total) + '</b> pendentes de antes desse período.</div><button class="btn sm" data-act="emp-per" data-v="tudo">Ver tudo</button></div>';
   if (dbNote) h += '<div class="note err">' + esc(dbNote) + '</div>';
   if (DB.colabs.length) h += '<a class="btn pri block" href="#/semana" style="margin-bottom:6px">Fazer fechamento da semana</a>';
@@ -1959,7 +1957,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 37;
+var APP_VERSAO = 38;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
