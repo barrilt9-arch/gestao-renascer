@@ -884,9 +884,9 @@ function vRelatorios() {
     var c = colabById(x.c);
     var fx = falta(x);
     var pagoOk = val(x) > 0 && fx <= 0;
-    h += '<div class="row relrow' + (pagoOk ? ' row-pago' : '') + '" style="cursor:default" data-nome="' + esc(norm(c.nome)) + '"' + (q && norm(c.nome).indexOf(q) < 0 ? ' hidden' : '') + '><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><div class="wk">' +
-      x.w.map(function (v, i) { return '<span class="' + (REL.sem === i ? 'on' : '') + (v ? (x.f[i] > 0 ? '' : ' pg') : ' z') + '"><em>S' + (i + 1) + '</em>' + (v ? brl(v).replace('R$\u00a0', '').replace('R$ ', '') : 'não foi') + '</span>'; }).join('') +
-      '</div></div><div class="v ' + (pagoOk ? 'azul-t' : 'pos') + '">' + brl(val(x)) + (pagoOk ? '<small style="display:block;font-size:10.5px;font-weight:800;text-align:right;color:#3b82f6">✓ pago</small>' : '') + (REL.sem !== -1 ? '<small style="display:block;font-size:11px;color:var(--muted);font-weight:700;text-align:right">mês ' + brl(x.t) + '</small>' : '') + '</div></div>';
+    h += '<div class="row relrow' + (pagoOk ? ' row-pago' : (fx > 0 ? ' row-deve' : '')) + '" style="cursor:default" data-nome="' + esc(norm(c.nome)) + '"' + (q && norm(c.nome).indexOf(q) < 0 ? ' hidden' : '') + '><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><div class="wk">' +
+      x.w.map(function (v, i) { return '<span class="' + (REL.sem === i ? 'on' : '') + (v ? (x.f[i] > 0 ? ' deve' : ' pg') : ' z') + '"><em>S' + (i + 1) + '</em>' + (v ? brl(v).replace('R$\u00a0', '').replace('R$ ', '') : 'não foi') + '</span>'; }).join('') +
+      '</div></div><div class="v ' + (pagoOk ? 'azul-t' : 'neg') + '">' + brl(val(x)) + (pagoOk ? '<small style="display:block;font-size:10.5px;font-weight:800;text-align:right;color:#3b82f6">✓ pago</small>' : '<small style="display:block;font-size:10.5px;font-weight:800;text-align:right;color:var(--red)">' + (fx < val(x) ? 'falta ' + brl(fx) : 'falta pagar') + '</small>') + (REL.sem !== -1 ? '<small style="display:block;font-size:11px;color:var(--muted);font-weight:700;text-align:right">mês ' + brl(x.t) + '</small>' : '') + '</div></div>';
   });
   if (REL.sem !== -1) { var fora = lista.filter(function (x) { return !(val(x) > 0); }); if (fora.length) h += '<div class="hint" style="margin:6px 4px 12px">Não trabalharam nessa semana (mas têm produção no mês): ' + fora.map(function (x) { return esc(colabById(x.c).nome); }).join(', ') + '.</div>'; }
   $('#app').innerHTML = h;
@@ -1811,7 +1811,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 34;
+var APP_VERSAO = 35;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
