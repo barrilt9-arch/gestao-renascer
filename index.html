@@ -890,16 +890,6 @@ function vRelatoriosNovo() {
   var dias = Math.round((new Date(R.ate + 'T12:00:00') - new Date(R.de + 'T12:00:00')) / 864e5) + 1;
   h += '<div class="note ok" style="margin:12px 0 10px"><b>' + fmtD(R.de) + (R.de !== R.ate ? ' a ' + fmtD(R.ate) : '') + '</b> · ' + dias + (dias > 1 ? ' dias' : ' dia') + (REP.emp ? ' · ' + esc(empNome(REP.emp)) : ' · todas as empresas') + '</div>';
   h += '<button class="btn pri block" data-act="rep-pdf" style="font-size:16px;padding:15px"' + (D.listaColabs.length || D.notas.length ? '' : ' disabled') + '>Gerar relatório em PDF</button></div>';
-  h += '<div class="card" style="padding:14px"><b style="font-size:16px">Notas fiscais</b><div class="hint" style="margin:2px 0 6px">Adicione cada nota emitida. Elas entram no relatório do período e da empresa escolhidos.</div>' +
-    '<form data-form="nota-add"><label style="margin-top:6px">Valor da nota (R$)</label><input name="valor" inputmode="decimal" placeholder="Ex.: 12.500,00" required>' +
-    '<label>Data de emissão</label><input type="date" name="data" value="' + today() + '" required>' +
-    '<label>Empresa (para quem foi emitida)</label><select name="emp" required>' + (REP.emp ? '' : '<option value="">Escolha a empresa…</option>') + empOpts(REP.emp) + '</select>' +
-    '<button class="btn pri block" type="submit" style="margin-top:12px">+ Adicionar nota</button></form>';
-  if (D.notas.length) {
-    h += '<div style="margin-top:14px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)">Notas no período · ' + brl(D.tot.notas) + '</div>';
-    D.notas.slice().reverse().forEach(function (n) { h += '<div class="row" style="cursor:default;margin-top:8px"><div class="av">NF</div><div class="t"><b>' + esc(empNome(n.emp)) + '</b><small>Emitida em ' + fmtD(n.data) + '</small></div><div class="v">' + brl(n.valor) + '</div><button class="x" data-act="nota-del" data-id="' + esc(n.id) + '" title="Apagar nota">×</button></div>'; });
-  } else h += '<div class="hint" style="margin:12px 2px 0">Nenhuma nota nesse período' + (REP.emp ? ' para ' + esc(empNome(REP.emp)) : '') + '.</div>';
-  h += '</div>';
   h += '<div class="grid"><div class="stat"><small>Produzido</small><b>' + brl(D.tot.prod) + '</b></div><div class="stat"><small>Plantas</small><b>' + fmtQ(D.tot.qtd) + '</b></div><div class="stat"><small>Pago no período</small><b class="azul-t">' + brl(D.tot.pago) + '</b></div><div class="stat"><small>Falta pagar (do período)</small><b class="neg">' + brl(D.tot.falta) + '</b></div></div>';
   if (!D.listaColabs.length) h += '<div class="card empty"><b>Nada nesse período</b>Nenhuma produção ou pagamento entre ' + fmtD(R.de) + ' e ' + fmtD(R.ate) + '.</div>';
   else {
@@ -907,6 +897,18 @@ function vRelatoriosNovo() {
     D.listaEmps.forEach(function (E) { var n = {}; E.lista.forEach(function (l) { n[l.c] = 1; }); h += '<div class="row" style="cursor:default"><div class="av">' + esc(initials(E.nome)) + '</div><div class="t"><b>' + esc(E.nome) + '</b><small>' + Object.keys(n).length + (Object.keys(n).length > 1 ? ' colaboradores' : ' colaborador') + ' · ' + fmtQ(E.qtd) + ' plantas</small></div><div class="v pos">' + brl(E.total) + '</div></div>'; });
     h += '<div class="hint" style="margin:8px 4px 12px">' + D.listaColabs.length + (D.listaColabs.length > 1 ? ' colaboradores' : ' colaborador') + ' e ' + D.pags.length + (D.pags.length === 1 ? ' pagamento' : ' pagamentos') + ' no período. O detalhe completo sai no PDF.</div>';
   }
+  var hn = '';
+  hn += '<div class="card" style="padding:14px"><b style="font-size:16px">Notas fiscais</b><div class="hint" style="margin:2px 0 6px">Adicione cada nota emitida. Elas entram no relatório do período e da empresa escolhidos.</div>' +
+    '<form data-form="nota-add"><label style="margin-top:6px">Valor da nota (R$)</label><input name="valor" inputmode="decimal" placeholder="Ex.: 12.500,00" required>' +
+    '<label>Data de emissão</label><input type="date" name="data" value="' + today() + '" required>' +
+    '<label>Empresa (para quem foi emitida)</label><select name="emp" required>' + (REP.emp ? '' : '<option value="">Escolha a empresa…</option>') + empOpts(REP.emp) + '</select>' +
+    '<button class="btn pri block" type="submit" style="margin-top:12px">+ Adicionar nota</button></form>';
+  if (D.notas.length) {
+    hn += '<div style="margin-top:14px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)">Notas no período · ' + brl(D.tot.notas) + '</div>';
+    D.notas.slice().reverse().forEach(function (n) { hn += '<div class="row" style="cursor:default;margin-top:8px"><div class="av">NF</div><div class="t"><b>' + esc(empNome(n.emp)) + '</b><small>Emitida em ' + fmtD(n.data) + '</small></div><div class="v">' + brl(n.valor) + '</div><button class="x" data-act="nota-del" data-id="' + esc(n.id) + '" title="Apagar nota">×</button></div>'; });
+  } else hn += '<div class="hint" style="margin:12px 2px 0">Nenhuma nota nesse período' + (REP.emp ? ' para ' + esc(empNome(REP.emp)) : '') + '.</div>';
+  hn += '</div>';
+  h += hn;
   $('#app').innerHTML = h;
   $('#repemp').addEventListener('change', function (e) { REP.emp = e.target.value; vRelatoriosNovo(); });
   ['rde', 'rate'].forEach(function (k) { var el = $('#' + k); if (el) el.addEventListener('change', function () { if (k === 'rde') REP.de = el.value; else REP.ate = el.value; vRelatoriosNovo(); }); });
@@ -1998,7 +2000,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 40;
+var APP_VERSAO = 41;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
