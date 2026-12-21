@@ -856,15 +856,15 @@ function repRange() {
 }
 function repDados() {
   var R = repRange(), emp = REP.emp, PL = pagoPorLanc(), S = saldos(emp ? emp : undefined);
-  var D = { de: R.de, ate: R.ate, emp: emp, emps: {}, colabs: {}, pags: [], tot: { prod: 0, qtd: 0, pago: 0, falta: 0 } };
-  var col = function (id) { return D.colabs[id] || (D.colabs[id] = { id: id, nome: (colabById(id) || {}).nome || '—', qtd: 0, gerou: 0, recebeu: 0, falta: 0, saldo: S[id] ? S[id].sal : 0, servs: {} }); };
+  var D = { de: R.de, ate: R.ate, emp: emp, emps: {}, colabs: {}, pags: [], tot: { prod: 0, qtd: 0, pago: 0, falta: 0, sq: {} } };
+  var col = function (id) { return D.colabs[id] || (D.colabs[id] = { id: id, nome: (colabById(id) || {}).nome || '—', qtd: 0, gerou: 0, recebeu: 0, falta: 0, saldo: S[id] ? S[id].sal : 0, servs: {}, sq: {} }); };
   DB.lanc.forEach(function (l) {
     if (!l.data || l.data < R.de || l.data > R.ate || (emp && (l.emp || '') !== emp) || !colabById(l.c)) return;
-    var ek = l.emp || '', E = D.emps[ek] || (D.emps[ek] = { id: ek, nome: empNome(ek), total: 0, qtd: 0, linhas: {} });
+    var ek = l.emp || '', E = D.emps[ek] || (D.emps[ek] = { id: ek, nome: empNome(ek), total: 0, qtd: 0, linhas: {}, sq: {} });
     var k = l.c + '|' + (l.serv || '') + '|' + l.vu, ln = E.linhas[k] || (E.linhas[k] = { c: l.c, nome: colabById(l.c).nome, serv: l.serv || 'Sem função', vu: l.vu, qtd: 0, total: 0, falta: 0 });
     var f = Math.max(0, l.total - (PL[l.id] || 0));
     ln.qtd += l.qtd; ln.total += l.total; ln.falta += f; E.total += l.total; E.qtd += l.qtd;
-    var C = col(l.c); C.qtd += l.qtd; C.gerou += l.total; C.falta += f; C.servs[l.serv || 'Sem função'] = 1;
+    var C = col(l.c); C.qtd += l.qtd; C.gerou += l.total; C.falta += f; C.servs[l.serv || 'Sem função'] = 1; var sk = l.serv || 'Sem função'; C.sq[sk] = (C.sq[sk] || 0) + l.qtd; E.sq[sk] = (E.sq[sk] || 0) + l.qtd; D.tot.sq[sk] = (D.tot.sq[sk] || 0) + l.qtd;
     D.tot.prod += l.total; D.tot.qtd += l.qtd; D.tot.falta += f;
   });
   DB.pag.forEach(function (p) {
@@ -903,6 +903,7 @@ function carregarPdfLib() {
   return new Promise(function (ok, no) { var sc = document.createElement('script'); sc.src = 'pdf-lib.min.js'; sc.onload = function () { ok(window.PDFLib); }; sc.onerror = function () { no(new Error('pdf')); }; document.head.appendChild(sc); });
 }
 function pdfT(s) { return String(s == null ? '' : s).replace(/[\u00a0\u202f]/g, ' ').replace(/[–—]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\x20-\x7e\xa1-\xff]/g, ''); }
+function servCols(D) { var l = SERVS.slice(); Object.keys(D.tot.sq).forEach(function (k) { if (l.indexOf(k) < 0) l.push(k); }); return l; }
 function gerarPdfRel() {
   var D = repDados();
   toast('Gerando PDF…');
@@ -941,13 +942,17 @@ function gerarPdfRel() {
         var bx = [['Produzido', brl(D.tot.prod), TINTA], ['Plantas', fmtQ(D.tot.qtd), TINTA], ['Pago no período', brl(D.tot.pago), AZUL], ['Falta pagar (do período)', brl(D.tot.falta), VERM]], bw = (W - 2 * M - 18) / 4;
         bx.forEach(function (b, i) { var x = M + i * (bw + 6); pg.drawRectangle({ x: x, y: y - 50, width: bw, height: 50, color: ZEBRA, borderColor: LINHA, borderWidth: 0.8 }); txt(b[0].toUpperCase(), x + 8, y - 16, { b: 1, s: 7, c: CINZA, w: bw - 14 }); txt(b[1], x + 8, y - 37, { b: 1, s: 13, c: b[2], w: bw - 14 }); });
         y -= 62;
+        var SV = servCols(D);
+        txt('Plantas por serviço:  ' + SV.map(function (k) { return k + ' ' + fmtQ(D.tot.sq[k] || 0); }).join('   ·   '), M, y, { b: 1, s: 10, c: VERDE }); y -= 14;
         txt(D.listaColabs.length + ' colaboradores · ' + D.listaEmps.length + (D.listaEmps.length === 1 ? ' empresa' : ' empresas') + ' · ' + D.pags.length + (D.pags.length === 1 ? ' pagamento' : ' pagamentos') + ' no período', M, y, { s: 9, c: CINZA }); y -= 6;
         // resumo por empresa
         if (D.listaEmps.length) {
           titulo('Resumo por empresa');
-          tabela([{ t: 'Empresa', w: 230 }, { t: 'Colaboradores', w: 90, a: 'r' }, { t: 'Plantas', w: 90, a: 'r' }, { t: 'Valor', w: W - 2 * M - 410, a: 'r' }],
-            D.listaEmps.map(function (E) { var n = {}; E.lista.forEach(function (l) { n[l.c] = 1; }); return [E.nome, String(Object.keys(n).length), fmtQ(E.qtd), brl(E.total)]; }),
-            ['Total', null, fmtQ(D.tot.qtd), brl(D.tot.prod)]);
+          var cE = [{ t: 'Empresa', w: 130 }, { t: 'Colab.', w: 46, a: 'r' }].concat(SV.map(function (k) { return { t: k, w: 62, a: 'r' }; })).concat([{ t: 'Total plantas', w: 72, a: 'r' }]);
+          var usadoE = cE.reduce(function (a, c) { return a + c.w; }, 0); cE.push({ t: 'Valor', w: W - 2 * M - usadoE, a: 'r' });
+          tabela(cE,
+            D.listaEmps.map(function (E) { var n = {}; E.lista.forEach(function (l) { n[l.c] = 1; }); return [E.nome, String(Object.keys(n).length)].concat(SV.map(function (k) { return E.sq[k] ? fmtQ(E.sq[k]) : '-'; })).concat([fmtQ(E.qtd), brl(E.total)]); }),
+            ['Total', null].concat(SV.map(function (k) { return fmtQ(D.tot.sq[k] || 0); })).concat([fmtQ(D.tot.qtd), brl(D.tot.prod)]));
         }
         // produção por empresa
         D.listaEmps.forEach(function (E) {
@@ -964,11 +969,13 @@ function gerarPdfRel() {
           ['Total pago', null, null, null, brl(D.tot.pago)]);
         // por colaborador
         titulo('Resumo por colaborador');
-        tabela([{ t: 'Colaborador', w: 132 }, { t: 'Serviços', w: 62 }, { t: 'Plantas', w: 46, a: 'r' }, { t: 'Gerou', w: 66, a: 'r' }, { t: 'Recebeu', w: 66, a: 'r' }, { t: 'Falta (período)', w: 72, a: 'r' }, { t: 'Saldo hoje', w: W - 2 * M - 444, a: 'r' }],
-          D.listaColabs.map(function (c) { return { 0: c.nome, 1: Object.keys(c.servs).join(', ') || '—', 2: fmtQ(c.qtd), 3: brl(c.gerou), 4: brl(c.recebeu), 5: c.falta > 0 ? brl(c.falta) : '-', 6: c.saldo > 0 ? brl(c.saldo) : c.saldo < 0 ? '+' + brl(-c.saldo) : 'quitado', cores: { 4: AZUL, 5: c.falta > 0 ? VERM : CINZA, 6: c.saldo > 0 ? VERM : AZUL } }; }),
-          ['Total', null, fmtQ(D.tot.qtd), brl(D.tot.prod), brl(D.tot.pago), brl(D.tot.falta), null]);
+        var ns = SV.length, cC = [{ t: 'Colaborador', w: 146 - (ns - 3) * 38 }].concat(SV.map(function (k) { return { t: k, w: 39, a: 'r' }; })).concat([{ t: 'Total pl.', w: 41, a: 'r' }, { t: 'Gerou', w: 59, a: 'r' }, { t: 'Recebeu', w: 57, a: 'r' }, { t: 'Falta', w: 54, a: 'r' }]);
+        var usadoC = cC.reduce(function (a, c) { return a + c.w; }, 0); cC.push({ t: 'Saldo hoje', w: W - 2 * M - usadoC, a: 'r' });
+        tabela(cC,
+          D.listaColabs.map(function (c) { var r = { 0: c.nome, cores: {} }; SV.forEach(function (k, i) { r[1 + i] = c.sq[k] ? fmtQ(c.sq[k]) : '-'; if (!c.sq[k]) r.cores[1 + i] = CINZA; }); var b = 1 + ns; r[b] = fmtQ(c.qtd); r[b + 1] = brl(c.gerou); r[b + 2] = brl(c.recebeu); r[b + 3] = c.falta > 0 ? brl(c.falta) : '-'; r[b + 4] = c.saldo > 0 ? brl(c.saldo) : c.saldo < 0 ? '+' + brl(-c.saldo) : 'quitado'; r.cores[b + 2] = AZUL; r.cores[b + 3] = c.falta > 0 ? VERM : CINZA; r.cores[b + 4] = c.saldo > 0 ? VERM : AZUL; return r; }),
+          ['Total'].concat(SV.map(function (k) { return fmtQ(D.tot.sq[k] || 0); })).concat([fmtQ(D.tot.qtd), brl(D.tot.prod), brl(D.tot.pago), brl(D.tot.falta), null]));
         precisa(40); y -= 4;
-        txt('Falta (período): o que ainda não foi pago da produção desse período. Saldo hoje: tudo que o colaborador tem a receber' + (D.emp ? ' nesta empresa' : '') + ' até hoje.', M, y - 8, { s: 7.5, c: CINZA, w: W - 2 * M }); y -= 12;
+        txt('Falta: o que ainda não foi pago da produção desse período. Saldo hoje: tudo que o colaborador tem a receber' + (D.emp ? ' nesta empresa' : '') + ' até hoje.', M, y - 8, { s: 7.5, c: CINZA, w: W - 2 * M }); y -= 12;
         txt('Os pagamentos quitam primeiro a produção mais antiga.', M, y - 8, { s: 7.5, c: CINZA }); y -= 12;
         var n = doc.getPageCount(); doc.getPages().forEach(function (p, i) { pg = p; txt('Página ' + (i + 1) + ' de ' + n, W - M, 18, { s: 8, c: CINZA, a: 'r' }); txt('Gestão Renascer', M, 18, { s: 8, c: CINZA }); });
         return doc.save().then(function (bytes) {
@@ -1957,7 +1964,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 38;
+var APP_VERSAO = 39;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
