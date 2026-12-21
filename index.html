@@ -102,6 +102,9 @@
   .wk span em{font-style:normal;opacity:.7;margin-right:3px}
   .wk span.z{background:transparent;color:var(--muted);border:1px dashed var(--line);font-weight:600}
   .wk span.on{outline:2px solid var(--g)}
+  .wk span.deve{background:var(--redl);color:var(--red)}
+  .wk span.deve.on{outline-color:var(--red)}
+  .row.row-deve{border-color:rgba(239,68,68,.55);box-shadow:inset 4px 0 0 var(--red),var(--shadow)}
   .mvoltar{display:inline-flex;align-items:center;gap:4px;background:none;border:0;color:#4ade80;font-weight:700;font-size:16px;font-family:inherit;padding:8px 14px 8px 10px;margin:0 0 6px -4px;border-radius:999px;background:rgba(74,222,128,.12);cursor:pointer}
   .row.flash{animation:flashrow 1.6s ease}
   @keyframes flashrow{0%,40%{box-shadow:0 0 0 3px #4ade80;transform:scale(1.015)}100%{box-shadow:0 0 0 0 transparent;transform:none}}
@@ -637,9 +640,9 @@ function vEmpresa(id) {
       var det = tem ? Object.keys(x.por).map(function (f) { return esc(f) + ': ' + fmtQ(x.por[f].qtd) + ' pl. · ' + brl(x.por[f].total); }).join('<br>') : 'Sem produção ' + nomePer;
       if (tem && ini && x.pagarAll > x.pagar) det += (det ? '<br>' : '') + 'Pendente de antes: ' + brl(x.pagarAll - x.pagar);
       var pagoTudo = x && x.prodAll > 0 && x.pagarAll <= 0, parcial = x && x.pagoAll > 0 && x.pagarAll > 0;
-      var val = x && x.pagar > 0 ? '<div style="text-align:right"><div class="v pos">' + brl(x.pagar) + '</div>' + (parcial ? '<div style="font-size:11px;font-weight:800;color:#3b82f6;margin-top:2px">parcial · pago ' + brl(x.pagoAll) + '</div>' : '') + '</div>' : (pagoTudo ? '<span class="selo-pago">✓ Pago</span>' : '<div class="v muted">—</div>');
+      var val = x && x.pagar > 0 ? '<div style="text-align:right"><div class="v neg">' + brl(x.pagar) + '</div><div style="font-size:10.5px;font-weight:800;color:var(--red);text-transform:uppercase;letter-spacing:.03em">falta pagar</div>' + (parcial ? '<div style="font-size:11px;font-weight:800;color:#3b82f6;margin-top:2px">parcial · pago ' + brl(x.pagoAll) + '</div>' : '') + '</div>' : (pagoTudo ? '<span class="selo-pago">✓ Pago</span>' : '<div class="v muted">—</div>');
       if (semEmp) h += '<a class="row" data-nome="' + esc(norm(c.nome)) + '" href="#/colab/' + esc(c.id) + '" style="align-items:flex-start"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><small>' + det + '</small></div>' + val + '</a>';
-      else h += '<div class="row' + (pagoTudo ? ' row-pago' : '') + '" role="button" tabindex="0" data-nome="' + esc(norm(c.nome)) + '" data-act="emp-lanc" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" style="align-items:flex-start;cursor:pointer"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b class="nm"><span>' + esc(c.nome) + '</span>' + (x && x.prodAll > 0 ? '<button type="button" class="ed" data-act="emp-edit" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" aria-label="Editar lançamentos de ' + esc(c.nome) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' : '') + '</b><small>' + det + '</small></div>' + val + '</div>';
+      else h += '<div class="row' + (pagoTudo ? ' row-pago' : (x && x.pagar > 0 ? ' row-deve' : '')) + '" role="button" tabindex="0" data-nome="' + esc(norm(c.nome)) + '" data-act="emp-lanc" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" style="align-items:flex-start;cursor:pointer"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b class="nm"><span>' + esc(c.nome) + '</span>' + (x && x.prodAll > 0 ? '<button type="button" class="ed" data-act="emp-edit" data-id="' + esc(c.id) + '" data-emp="' + esc(e.id) + '" aria-label="Editar lançamentos de ' + esc(c.nome) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>' : '') + '</b><small>' + det + '</small></div>' + val + '</div>';
     });
     h += '</div>';
     if (!semEmp) h += '<button class="btn block" data-act="new-colab-emp" data-emp="' + esc(e.id) + '" style="margin-top:4px">＋ Novo colaborador</button>';
@@ -821,24 +824,36 @@ function semanasDoMes(mes) { // semanas (seg a dom) cuja segunda-feira cai no m�
 }
 function pes(n) { return n === 0 ? 'ninguém' : n + (n === 1 ? ' pessoa' : ' pessoas'); }
 function mesMais(mes, n) { var y = +mes.slice(0, 4), m = +mes.slice(5, 7) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + '-' + p2(m + 1); }
+function pagoPorLanc() { // pagamentos cobrem primeiro a produção mais antiga (da empresa do pagamento, depois o resto)
+  var out = {}, porC = {};
+  DB.lanc.forEach(function (l) { (porC[l.c] || (porC[l.c] = { ls: [], ps: [] })).ls.push(l); out[l.id] = 0; });
+  DB.pag.forEach(function (p) { if (porC[p.c]) porC[p.c].ps.push(p); });
+  Object.keys(porC).forEach(function (k) {
+    var g = porC[k], ls = g.ls.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; }), sobra = 0;
+    var aplica = function (v, emp) { ls.forEach(function (l) { if (v <= 0 || (emp && (l.emp || '') !== emp)) return; var f = l.total - out[l.id]; if (f <= 0) return; var u = Math.min(f, v); out[l.id] += u; v -= u; }); return v; };
+    g.ps.forEach(function (p) { if (p.emp) sobra += aplica(p.valor || 0, p.emp); else sobra += p.valor || 0; });
+    aplica(sobra, '');
+  });
+  return out;
+}
 function vRelatorios() {
   setTop('Relatórios');
   var hoje = today(), passIni = addD(segDe(hoje), -7), passFim = addD(passIni, 6), mesPass = passIni.slice(0, 7);
   if (!REL.mes) REL.mes = segDe(hoje).slice(0, 7);
   if (REL.emp && !empById(REL.emp)) REL.emp = '';
   var sems = semanasDoMes(REL.mes); if (REL.sem >= sems.length) REL.sem = -1;
-  var ini = sems[0].ini, fim = sems[sems.length - 1].fim, por = {}, totSem = sems.map(function () { return 0; }), genteSem = sems.map(function () { return {}; });
+  var PL = pagoPorLanc(), ini = sems[0].ini, fim = sems[sems.length - 1].fim, por = {}, totSem = sems.map(function () { return 0; }), genteSem = sems.map(function () { return {}; });
   DB.lanc.forEach(function (l) {
     if (!l.data || l.data < ini || l.data > fim || (REL.emp && (l.emp || '') !== REL.emp)) return;
     var i = Math.floor((new Date(l.data + 'T12:00:00') - new Date(ini + 'T12:00:00')) / 864e5 / 7); if (i < 0 || i >= sems.length) return;
-    var x = por[l.c] || (por[l.c] = { c: l.c, w: sems.map(function () { return 0; }), t: 0 });
-    x.w[i] += l.total; x.t += l.total; totSem[i] += l.total; genteSem[i][l.c] = 1;
+    var x = por[l.c] || (por[l.c] = { c: l.c, w: sems.map(function () { return 0; }), f: sems.map(function () { return 0; }), t: 0, ft: 0 });
+    var fl = Math.max(0, l.total - (PL[l.id] || 0)); x.w[i] += l.total; x.t += l.total; x.f[i] += fl; x.ft += fl; totSem[i] += l.total; genteSem[i][l.c] = 1;
   });
   // semana passada (para pagar hoje)
-  var tp = 0, np = {}; DB.lanc.forEach(function (l) { if (l.data >= passIni && l.data <= passFim && (!REL.emp || (l.emp || '') === REL.emp)) { tp += l.total; np[l.c] = 1; } });
+  var tp = 0, np = {}, fp = 0; DB.lanc.forEach(function (l) { if (l.data >= passIni && l.data <= passFim && (!REL.emp || (l.emp || '') === REL.emp)) { tp += l.total; np[l.c] = 1; fp += Math.max(0, l.total - (PL[l.id] || 0)); } });
   var h = '<div class="card" style="padding:12px 14px"><label style="margin-top:0">Empresa</label><select id="remp">' + empOpts(REL.emp, 'Todas as empresas') + '</select></div>';
   h += '<div class="card" style="display:flex;align-items:center;gap:10px;padding:12px"><button class="btn sm" data-act="rel-mes" data-v="-1" aria-label="Mês anterior">‹</button><div style="flex:1;text-align:center"><b style="font-size:17px">' + MESES[+REL.mes.slice(5, 7) - 1] + ' ' + REL.mes.slice(0, 4) + '</b><div class="hint" style="margin:2px 0 0">' + sems.length + ' semanas · de ' + fmtDs(ini) + ' a ' + fmtDs(fim) + '</div></div><button class="btn sm" data-act="rel-mes" data-v="1" aria-label="Próximo mês">›</button></div>';
-  h += '<div class="note ok rel-pass" data-act="rel-ir" role="button" style="cursor:pointer;display:flex;gap:10px;align-items:center"><div style="flex:1"><b>Pagar hoje: semana passada</b><br>' + fmtDs(passIni) + ' a ' + fmtDs(passFim) + ' · ' + Object.keys(np).length + (Object.keys(np).length === 1 ? ' colaborador' : ' colaboradores') + '</div><b style="font-size:17px;white-space:nowrap">' + brl(tp) + '</b></div>';
+  h += '<div class="note ok rel-pass" data-act="rel-ir" role="button" style="cursor:pointer;display:flex;gap:10px;align-items:center"><div style="flex:1"><b>Pagar hoje: semana passada</b><br>' + fmtDs(passIni) + ' a ' + fmtDs(passFim) + ' · ' + Object.keys(np).length + (Object.keys(np).length === 1 ? ' colaborador' : ' colaboradores') + '</div><div style="text-align:right"><b style="font-size:17px;white-space:nowrap">' + brl(tp) + '</b>' + (tp ? '<div style="font-size:11px;font-weight:800;color:' + (fp > 0 ? 'var(--red)">falta pagar ' + brl(fp) : '#3b82f6">✓ tudo pago') + '</div>' : '') + '</div></div>';
   h += '<div class="relsem"><button type="button" data-act="rel-sem" data-v="-1"' + (REL.sem === -1 ? ' class="on"' : '') + '><small>Mês todo</small><b>' + brl(totSem.reduce(function (a, b) { return a + b; }, 0)) + '</b><i>' + pes(Object.keys(por).length) + '</i></button>';
   sems.forEach(function (w, i) {
     var atual = hoje >= w.ini && hoje <= w.fim, pass = w.ini === passIni;
@@ -846,7 +861,7 @@ function vRelatorios() {
   });
   h += '</div>';
   var lista = Object.keys(por).map(function (k) { return por[k]; }).filter(function (x) { return colabById(x.c); });
-  var val = function (x) { return REL.sem === -1 ? x.t : x.w[REL.sem]; };
+  var val = function (x) { return REL.sem === -1 ? x.t : x.w[REL.sem]; }, falta = function (x) { return REL.sem === -1 ? x.ft : x.f[REL.sem]; };
   var trab = lista.filter(function (x) { return val(x) > 0; }).sort(function (a, b) { return val(b) - val(a); });
   var sel = REL.sem === -1 ? 'no mês' : 'na semana ' + (REL.sem + 1) + ' (' + fmtDs(sems[REL.sem].ini) + ' a ' + fmtDs(sems[REL.sem].fim) + ')';
   h += '<h2>Quanto cada um gerou ' + esc(sel) + '</h2>';
@@ -855,9 +870,10 @@ function vRelatorios() {
   var q = norm(REL.q || '');
   trab.forEach(function (x) {
     var c = colabById(x.c);
-    h += '<a class="row relrow" href="#/colab/' + esc(c.id) + '" data-nome="' + esc(norm(c.nome)) + '"' + (q && norm(c.nome).indexOf(q) < 0 ? ' hidden' : '') + '><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><div class="wk">' +
-      x.w.map(function (v, i) { return '<span class="' + (REL.sem === i ? 'on' : '') + (v ? '' : ' z') + '"><em>S' + (i + 1) + '</em>' + (v ? brl(v).replace('R$\u00a0', '').replace('R$ ', '') : 'não foi') + '</span>'; }).join('') +
-      '</div></div><div class="v">' + brl(val(x)) + (REL.sem !== -1 ? '<small style="display:block;font-size:11px;color:var(--muted);font-weight:700;text-align:right">mês ' + brl(x.t) + '</small>' : '') + '</div></a>';
+    var fx = falta(x);
+    h += '<a class="row relrow' + (fx > 0 ? ' row-deve' : ' row-pago') + '" href="#/colab/' + esc(c.id) + '" data-nome="' + esc(norm(c.nome)) + '"' + (q && norm(c.nome).indexOf(q) < 0 ? ' hidden' : '') + '><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><div class="wk">' +
+      x.w.map(function (v, i) { return '<span class="' + (REL.sem === i ? 'on' : '') + (v ? (x.f[i] > 0 ? ' deve' : '') : ' z') + '"><em>S' + (i + 1) + '</em>' + (v ? brl(v).replace('R$\u00a0', '').replace('R$ ', '') : 'não foi') + '</span>'; }).join('') +
+      '</div></div><div class="v ' + (fx > 0 ? 'neg' : 'azul-t') + '">' + brl(val(x)) + '<small style="display:block;font-size:10.5px;font-weight:800;text-align:right;color:' + (fx > 0 ? 'var(--red)">' + (fx < val(x) ? 'falta ' + brl(fx) : 'falta pagar') : '#3b82f6">✓ pago') + '</small>' + (REL.sem !== -1 ? '<small style="display:block;font-size:11px;color:var(--muted);font-weight:700;text-align:right">mês ' + brl(x.t) + '</small>' : '') + '</div></a>';
   });
   if (REL.sem !== -1) { var fora = lista.filter(function (x) { return !(val(x) > 0); }); if (fora.length) h += '<div class="hint" style="margin:6px 4px 12px">Não trabalharam nessa semana (mas têm produção no mês): ' + fora.map(function (x) { return esc(colabById(x.c).nome); }).join(', ') + '.</div>'; }
   $('#app').innerHTML = h;
@@ -1782,7 +1798,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 30;
+var APP_VERSAO = 31;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
