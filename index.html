@@ -89,6 +89,9 @@
   #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(8px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:99px;font-size:14px;font-weight:700;z-index:80;opacity:0;pointer-events:none;transition:.25s;max-width:90vw;text-align:center}
   #toast.show{opacity:1;transform:translateX(-50%)}
   #modal[hidden]{display:none}
+  .perrep{display:flex;flex-wrap:wrap;gap:6px}
+  .perrep button{flex:1 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 12px;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
+  .perrep button.on{background:var(--g);border-color:var(--g);color:#fff}
   .relsem{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 14px}
   .relsem button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:10px 12px;text-align:left;font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:1px;box-shadow:var(--shadow)}
   .relsem button:first-child{grid-column:1/-1}
@@ -844,9 +847,149 @@ function pagoPorLanc() { // pagamentos cobrem primeiro a produção mais antiga 
   });
   return out;
 }
+/* ================= relatórios (PDF) ================= */
+var REP = { per: '7', de: '', ate: '', emp: '' };
+var REP_PER = [['hoje', 'Hoje'], ['7', '7 dias'], ['15', '15 dias'], ['30', '30 dias'], ['pers', 'Personalizado']];
+function repRange() {
+  var t = today();
+  if (REP.per === 'pers') { var de = REP.de || addD(t, -2), ate = REP.ate || t; if (de > ate) { var z = de; de = ate; ate = z; } return { de: de, ate: ate }; }
+  var n = { hoje: 1, '7': 7, '15': 15, '30': 30 }[REP.per] || 7;
+  return { de: addD(t, -(n - 1)), ate: t };
+}
+function repDados() {
+  var R = repRange(), emp = REP.emp, PL = pagoPorLanc(), S = saldos(emp ? emp : undefined);
+  var D = { de: R.de, ate: R.ate, emp: emp, emps: {}, colabs: {}, pags: [], tot: { prod: 0, qtd: 0, pago: 0, falta: 0 } };
+  var col = function (id) { return D.colabs[id] || (D.colabs[id] = { id: id, nome: (colabById(id) || {}).nome || '—', qtd: 0, gerou: 0, recebeu: 0, falta: 0, saldo: S[id] ? S[id].sal : 0, servs: {} }); };
+  DB.lanc.forEach(function (l) {
+    if (!l.data || l.data < R.de || l.data > R.ate || (emp && (l.emp || '') !== emp) || !colabById(l.c)) return;
+    var ek = l.emp || '', E = D.emps[ek] || (D.emps[ek] = { id: ek, nome: empNome(ek), total: 0, qtd: 0, linhas: {} });
+    var k = l.c + '|' + (l.serv || '') + '|' + l.vu, ln = E.linhas[k] || (E.linhas[k] = { c: l.c, nome: colabById(l.c).nome, serv: l.serv || 'Sem função', vu: l.vu, qtd: 0, total: 0, falta: 0 });
+    var f = Math.max(0, l.total - (PL[l.id] || 0));
+    ln.qtd += l.qtd; ln.total += l.total; ln.falta += f; E.total += l.total; E.qtd += l.qtd;
+    var C = col(l.c); C.qtd += l.qtd; C.gerou += l.total; C.falta += f; C.servs[l.serv || 'Sem função'] = 1;
+    D.tot.prod += l.total; D.tot.qtd += l.qtd; D.tot.falta += f;
+  });
+  DB.pag.forEach(function (p) {
+    if (!p.data || p.data < R.de || p.data > R.ate || (emp && (p.emp || '') !== emp) || !colabById(p.c)) return;
+    D.pags.push(p); col(p.c).recebeu += p.valor; D.tot.pago += p.valor;
+  });
+  D.pags.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
+  D.listaEmps = Object.keys(D.emps).map(function (k) { var E = D.emps[k]; E.lista = Object.keys(E.linhas).map(function (x) { return E.linhas[x]; }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR') || a.serv.localeCompare(b.serv); }); return E; }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+  D.listaColabs = Object.keys(D.colabs).map(function (k) { return D.colabs[k]; }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+  return D;
+}
 function vRelatoriosNovo() {
   setTop('Relatórios');
-  $('#app').innerHTML = '<div class="card empty" style="margin-top:14px"><b>Relatórios</b>Em breve.</div>';
+  if (REP.emp && !empById(REP.emp)) REP.emp = '';
+  var R = repRange(), D = repDados();
+  var h = '<div class="card" style="padding:14px"><b style="font-size:16px">Exportar relatório em PDF</b><div class="hint" style="margin:2px 0 10px">Escolha o período e a empresa. O PDF traz cada empresa, os colaboradores, serviço, plantas, valor por planta, quanto cada um gerou, recebeu e quanto ainda falta.</div>';
+  h += '<label style="margin-top:0">Período</label><div class="perrep">' + REP_PER.map(function (p) { return '<button type="button" data-act="rep-per" data-v="' + p[0] + '"' + (REP.per === p[0] ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div>';
+  if (REP.per === 'pers') h += '<div style="display:flex;gap:10px"><div style="flex:1"><label>De</label><input type="date" id="rde" value="' + R.de + '" max="' + today() + '"></div><div style="flex:1"><label>Até</label><input type="date" id="rate" value="' + R.ate + '"></div></div>';
+  h += '<label>Empresa</label><select id="repemp">' + empOpts(REP.emp, 'Todas as empresas') + '</select>';
+  var dias = Math.round((new Date(R.ate + 'T12:00:00') - new Date(R.de + 'T12:00:00')) / 864e5) + 1;
+  h += '<div class="note ok" style="margin:12px 0 10px"><b>' + fmtD(R.de) + (R.de !== R.ate ? ' a ' + fmtD(R.ate) : '') + '</b> · ' + dias + (dias > 1 ? ' dias' : ' dia') + (REP.emp ? ' · ' + esc(empNome(REP.emp)) : ' · todas as empresas') + '</div>';
+  h += '<button class="btn pri block" data-act="rep-pdf" style="font-size:16px;padding:15px"' + (D.listaColabs.length ? '' : ' disabled') + '>Gerar relatório em PDF</button></div>';
+  h += '<div class="grid"><div class="stat"><small>Produzido</small><b>' + brl(D.tot.prod) + '</b></div><div class="stat"><small>Plantas</small><b>' + fmtQ(D.tot.qtd) + '</b></div><div class="stat"><small>Pago no período</small><b class="azul-t">' + brl(D.tot.pago) + '</b></div><div class="stat"><small>Falta pagar (do período)</small><b class="neg">' + brl(D.tot.falta) + '</b></div></div>';
+  if (!D.listaColabs.length) h += '<div class="card empty"><b>Nada nesse período</b>Nenhuma produção ou pagamento entre ' + fmtD(R.de) + ' e ' + fmtD(R.ate) + '.</div>';
+  else {
+    h += '<h2>Prévia por empresa</h2>';
+    D.listaEmps.forEach(function (E) { var n = {}; E.lista.forEach(function (l) { n[l.c] = 1; }); h += '<div class="row" style="cursor:default"><div class="av">' + esc(initials(E.nome)) + '</div><div class="t"><b>' + esc(E.nome) + '</b><small>' + Object.keys(n).length + (Object.keys(n).length > 1 ? ' colaboradores' : ' colaborador') + ' · ' + fmtQ(E.qtd) + ' plantas</small></div><div class="v pos">' + brl(E.total) + '</div></div>'; });
+    h += '<div class="hint" style="margin:8px 4px 12px">' + D.listaColabs.length + (D.listaColabs.length > 1 ? ' colaboradores' : ' colaborador') + ' e ' + D.pags.length + (D.pags.length === 1 ? ' pagamento' : ' pagamentos') + ' no período. O detalhe completo sai no PDF.</div>';
+  }
+  $('#app').innerHTML = h;
+  $('#repemp').addEventListener('change', function (e) { REP.emp = e.target.value; vRelatoriosNovo(); });
+  ['rde', 'rate'].forEach(function (k) { var el = $('#' + k); if (el) el.addEventListener('change', function () { if (k === 'rde') REP.de = el.value; else REP.ate = el.value; vRelatoriosNovo(); }); });
+}
+function carregarPdfLib() {
+  if (window.PDFLib) return Promise.resolve(window.PDFLib);
+  return new Promise(function (ok, no) { var sc = document.createElement('script'); sc.src = 'pdf-lib.min.js'; sc.onload = function () { ok(window.PDFLib); }; sc.onerror = function () { no(new Error('pdf')); }; document.head.appendChild(sc); });
+}
+function pdfT(s) { return String(s == null ? '' : s).replace(/[\u00a0\u202f]/g, ' ').replace(/[–—]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\x20-\x7e\xa1-\xff]/g, ''); }
+function gerarPdfRel() {
+  var D = repDados();
+  toast('Gerando PDF…');
+  return carregarPdfLib().then(function (L) {
+    return L.PDFDocument.create().then(function (doc) {
+      return Promise.all([doc.embedFont(L.StandardFonts.Helvetica), doc.embedFont(L.StandardFonts.HelveticaBold)]).then(function (F) {
+        var fr = F[0], fb = F[1], W = 595.28, H = 841.89, M = 34, pg, y;
+        var VERDE = L.rgb(0.082, 0.502, 0.239), VERDE_C = L.rgb(0.86, 0.97, 0.89), CINZA = L.rgb(0.42, 0.46, 0.44), TINTA = L.rgb(0.07, 0.14, 0.1), AZUL = L.rgb(0.15, 0.39, 0.92), VERM = L.rgb(0.86, 0.15, 0.15), ZEBRA = L.rgb(0.965, 0.975, 0.968), LINHA = L.rgb(0.86, 0.89, 0.86);
+        var cab = 'Gestão Renascer · Relatório ' + fmtD(D.de) + (D.de !== D.ate ? ' a ' + fmtD(D.ate) : '') + (D.emp ? ' · ' + empNome(D.emp) : '');
+        var txt = function (s, x, yy, o) { o = o || {}; var f = o.b ? fb : fr, sz = o.s || 9, t = pdfT(s); if (o.w) { while (sz > 6.5 && f.widthOfTextAtSize(t, sz) > o.w) sz -= 0.25; while (t.length > 1 && f.widthOfTextAtSize(t, sz) > o.w) t = t.slice(0, -1); } var tw = f.widthOfTextAtSize(t, sz); var xx = o.a === 'r' ? x - tw : o.a === 'c' ? x - tw / 2 : x; pg.drawText(t, { x: xx, y: yy, size: sz, font: f, color: o.c || TINTA }); };
+        var nova = function () { pg = doc.addPage([W, H]); y = H - M; if (doc.getPageCount() > 1) { txt(cab, M, y - 2, { s: 8, c: CINZA }); y -= 18; } };
+        var precisa = function (h) { if (y - h < M + 20) { nova(); return true; } return false; };
+        var titulo = function (s, sub) { precisa(40); y -= 8; txt(s, M, y - 12, { b: 1, s: 13, c: VERDE }); if (sub) txt(sub, W - M, y - 12, { b: 1, s: 11, a: 'r' }); y -= 18; pg.drawLine({ start: { x: M, y: y }, end: { x: W - M, y: y }, thickness: 1.2, color: VERDE }); y -= 8; };
+        var tabela = function (cols, linhas, rodape) {
+          var RH = 17, cabT = function () { pg.drawRectangle({ x: M, y: y - RH, width: W - 2 * M, height: RH, color: VERDE }); var x = M; cols.forEach(function (c) { txt(c.t, c.a === 'r' ? x + c.w - 5 : x + 5, y - 12, { b: 1, s: 8.5, c: L.rgb(1, 1, 1), a: c.a, w: c.w - 10 }); x += c.w; }); y -= RH; };
+          precisa(RH * 2 + 4); cabT();
+          linhas.forEach(function (ln, i) {
+            if (precisa(RH)) cabT();
+            if (i % 2) pg.drawRectangle({ x: M, y: y - RH, width: W - 2 * M, height: RH, color: ZEBRA });
+            var x = M; cols.forEach(function (c, j) { var v = ln[j], cor = ln.cores && ln.cores[j]; txt(v, c.a === 'r' ? x + c.w - 5 : x + 5, y - 12, { s: 8.5, a: c.a, w: c.w - 10, c: cor, b: ln.b }); x += c.w; });
+            y -= RH;
+          });
+          if (rodape) { if (precisa(RH)) cabT(); pg.drawRectangle({ x: M, y: y - RH, width: W - 2 * M, height: RH, color: VERDE_C }); var x2 = M; cols.forEach(function (c, j) { if (rodape[j] != null) txt(rodape[j], c.a === 'r' ? x2 + c.w - 5 : x2 + 5, y - 12, { s: 8.5, b: 1, a: c.a, w: c.w - 10 }); x2 += c.w; }); y -= RH; }
+          pg.drawLine({ start: { x: M, y: y }, end: { x: W - M, y: y }, thickness: 0.6, color: LINHA }); y -= 6;
+        };
+        // capa
+        nova();
+        pg.drawRectangle({ x: 0, y: H - 92, width: W, height: 92, color: VERDE });
+        txt('GESTÃO RENASCER', M, H - 44, { b: 1, s: 20, c: L.rgb(1, 1, 1) });
+        txt('Relatório de produção e pagamentos', M, H - 64, { s: 11, c: L.rgb(0.86, 0.97, 0.89) });
+        txt('Emitido em ' + fmtD(today()) + ' ' + new Date().toTimeString().slice(0, 5), W - M, H - 44, { s: 9, c: L.rgb(0.86, 0.97, 0.89), a: 'r' });
+        y = H - 92 - 22;
+        txt('Período: ' + fmtD(D.de) + (D.de !== D.ate ? ' a ' + fmtD(D.ate) : ''), M, y, { b: 1, s: 12 });
+        txt('Empresa: ' + (D.emp ? empNome(D.emp) : 'Todas as empresas'), W - M, y, { b: 1, s: 12, a: 'r' }); y -= 16;
+        // caixas de resumo
+        var bx = [['Produzido', brl(D.tot.prod), TINTA], ['Plantas', fmtQ(D.tot.qtd), TINTA], ['Pago no período', brl(D.tot.pago), AZUL], ['Falta pagar (do período)', brl(D.tot.falta), VERM]], bw = (W - 2 * M - 18) / 4;
+        bx.forEach(function (b, i) { var x = M + i * (bw + 6); pg.drawRectangle({ x: x, y: y - 50, width: bw, height: 50, color: ZEBRA, borderColor: LINHA, borderWidth: 0.8 }); txt(b[0].toUpperCase(), x + 8, y - 16, { b: 1, s: 7, c: CINZA, w: bw - 14 }); txt(b[1], x + 8, y - 37, { b: 1, s: 13, c: b[2], w: bw - 14 }); });
+        y -= 62;
+        txt(D.listaColabs.length + ' colaboradores · ' + D.listaEmps.length + (D.listaEmps.length === 1 ? ' empresa' : ' empresas') + ' · ' + D.pags.length + (D.pags.length === 1 ? ' pagamento' : ' pagamentos') + ' no período', M, y, { s: 9, c: CINZA }); y -= 6;
+        // resumo por empresa
+        if (D.listaEmps.length) {
+          titulo('Resumo por empresa');
+          tabela([{ t: 'Empresa', w: 230 }, { t: 'Colaboradores', w: 90, a: 'r' }, { t: 'Plantas', w: 90, a: 'r' }, { t: 'Valor', w: W - 2 * M - 410, a: 'r' }],
+            D.listaEmps.map(function (E) { var n = {}; E.lista.forEach(function (l) { n[l.c] = 1; }); return [E.nome, String(Object.keys(n).length), fmtQ(E.qtd), brl(E.total)]; }),
+            ['Total', null, fmtQ(D.tot.qtd), brl(D.tot.prod)]);
+        }
+        // produção por empresa
+        D.listaEmps.forEach(function (E) {
+          titulo(E.nome, brl(E.total));
+          tabela([{ t: 'Colaborador', w: 175 }, { t: 'Serviço', w: 72 }, { t: 'Plantas', w: 58, a: 'r' }, { t: 'R$ / planta', w: 66, a: 'r' }, { t: 'Valor gerado', w: 78, a: 'r' }, { t: 'Falta pagar', w: W - 2 * M - 449, a: 'r' }],
+            E.lista.map(function (l) { return { 0: l.nome, 1: l.serv, 2: fmtQ(l.qtd), 3: fmtU(l.vu), 4: brl(l.total), 5: l.falta > 0 ? brl(l.falta) : 'pago', cores: { 5: l.falta > 0 ? VERM : AZUL } }; }),
+            ['Total ' + E.nome, null, fmtQ(E.qtd), null, brl(E.total), null]);
+        });
+        // pagamentos
+        titulo('Pagamentos feitos no período', brl(D.tot.pago));
+        if (!D.pags.length) { precisa(20); txt('Nenhum pagamento registrado nesse período.', M, y - 10, { s: 9, c: CINZA }); y -= 22; }
+        else tabela([{ t: 'Data', w: 58 }, { t: 'Colaborador', w: 160 }, { t: 'Empresa', w: 88 }, { t: 'Tipo / observação', w: 140 }, { t: 'Valor', w: W - 2 * M - 446, a: 'r' }],
+          D.pags.map(function (p) { return { 0: fmtD(p.data), 1: (colabById(p.c) || {}).nome || '—', 2: p.emp ? empNome(p.emp) : 'Geral', 3: p.tipo === 'vale' ? 'Vale / adiantamento' : (p.obs || 'Pagamento'), 4: brl(p.valor), cores: { 4: AZUL } }; }),
+          ['Total pago', null, null, null, brl(D.tot.pago)]);
+        // por colaborador
+        titulo('Resumo por colaborador');
+        tabela([{ t: 'Colaborador', w: 132 }, { t: 'Serviços', w: 62 }, { t: 'Plantas', w: 46, a: 'r' }, { t: 'Gerou', w: 66, a: 'r' }, { t: 'Recebeu', w: 66, a: 'r' }, { t: 'Falta (período)', w: 72, a: 'r' }, { t: 'Saldo hoje', w: W - 2 * M - 444, a: 'r' }],
+          D.listaColabs.map(function (c) { return { 0: c.nome, 1: Object.keys(c.servs).join(', ') || '—', 2: fmtQ(c.qtd), 3: brl(c.gerou), 4: brl(c.recebeu), 5: c.falta > 0 ? brl(c.falta) : '-', 6: c.saldo > 0 ? brl(c.saldo) : c.saldo < 0 ? '+' + brl(-c.saldo) : 'quitado', cores: { 4: AZUL, 5: c.falta > 0 ? VERM : CINZA, 6: c.saldo > 0 ? VERM : AZUL } }; }),
+          ['Total', null, fmtQ(D.tot.qtd), brl(D.tot.prod), brl(D.tot.pago), brl(D.tot.falta), null]);
+        precisa(40); y -= 4;
+        txt('Falta (período): o que ainda não foi pago da produção desse período. Saldo hoje: tudo que o colaborador tem a receber' + (D.emp ? ' nesta empresa' : '') + ' até hoje.', M, y - 8, { s: 7.5, c: CINZA, w: W - 2 * M }); y -= 12;
+        txt('Os pagamentos quitam primeiro a produção mais antiga.', M, y - 8, { s: 7.5, c: CINZA }); y -= 12;
+        var n = doc.getPageCount(); doc.getPages().forEach(function (p, i) { pg = p; txt('Página ' + (i + 1) + ' de ' + n, W - M, 18, { s: 8, c: CINZA, a: 'r' }); txt('Gestão Renascer', M, 18, { s: 8, c: CINZA }); });
+        return doc.save().then(function (bytes) {
+          var nome = 'Relatorio Gestao Renascer ' + D.de + (D.de !== D.ate ? ' a ' + D.ate : '') + (D.emp ? ' ' + empNome(D.emp).replace(/[^A-Za-z0-9 ]/g, '') : '') + '.pdf';
+          return { blob: new Blob([bytes], { type: 'application/pdf' }), nome: nome };
+        });
+      });
+    });
+  });
+}
+var ultimoPdf = null;
+function abrirPdfPronto(r) {
+  ultimoPdf = r;
+  var podeShare = false; try { podeShare = !!(navigator.canShare && navigator.canShare({ files: [new File([r.blob], r.nome, { type: 'application/pdf' })] })); } catch (e) {}
+  modal('<h3>Relatório pronto</h3><div class="note ok" style="margin:8px 0 12px">' + esc(r.nome) + ' · ' + Math.max(1, Math.round(r.blob.size / 1024)) + ' KB</div>' +
+    (podeShare ? '<button class="btn pri block" data-act="pdf-share" style="margin-bottom:10px">Compartilhar / salvar (WhatsApp, Arquivos…)</button>' : '') +
+    '<button class="btn ' + (podeShare ? '' : 'pri ') + 'block" data-act="pdf-abrir" style="margin-bottom:10px">Abrir PDF</button>' +
+    '<button class="btn block" data-act="pdf-baixar" style="margin-bottom:10px">Baixar arquivo</button>' +
+    '<div class="actions"><button type="button" class="btn" data-act="mclose">Fechar</button></div>');
 }
 function vRelatorios() {
   setTop('Gestão semanal');
@@ -1574,6 +1717,11 @@ document.addEventListener('click', function (e) {
     });
   }
   else if (act === 'emp-painel') abrirPainelColabEmp(id, a.getAttribute('data-emp'));
+  else if (act === 'rep-per') { REP.per = a.getAttribute('data-v'); if (REP.per === 'pers' && !REP.de) { REP.de = addD(today(), -2); REP.ate = today(); } vRelatoriosNovo(); }
+  else if (act === 'rep-pdf') { a.disabled = true; gerarPdfRel().then(function (r) { a.disabled = false; abrirPdfPronto(r); }).catch(function (e) { a.disabled = false; console.error(e); toast('Não consegui gerar o PDF. Verifique a internet e tente de novo.'); }); }
+  else if (act === 'pdf-share' && ultimoPdf) { navigator.share({ files: [new File([ultimoPdf.blob], ultimoPdf.nome, { type: 'application/pdf' })], title: ultimoPdf.nome }).catch(function () {}); }
+  else if (act === 'pdf-abrir' && ultimoPdf) { var u = URL.createObjectURL(ultimoPdf.blob); var w = window.open(u, '_blank'); if (!w) location.href = u; }
+  else if (act === 'pdf-baixar' && ultimoPdf) { var aa = document.createElement('a'); aa.href = URL.createObjectURL(ultimoPdf.blob); aa.download = ultimoPdf.nome; document.body.appendChild(aa); aa.click(); setTimeout(function () { aa.remove(); }, 1000); }
   else if (act === 'rel-mes') { REL.mes = mesMais(REL.mes, +a.getAttribute('data-v')); REL.sem = -1; vRelatorios(); window.scrollTo(0, 0); }
   else if (act === 'rel-sem') { REL.sem = +a.getAttribute('data-v'); var yy = window.scrollY; vRelatorios(); window.scrollTo(0, yy); }
   else if (act === 'rel-ir') { var pi = addD(segDe(today()), -7); REL.mes = pi.slice(0, 7); REL.sem = semanasDoMes(REL.mes).map(function (w) { return w.ini; }).indexOf(pi); var y3 = window.scrollY; vRelatorios(); window.scrollTo(0, y3); }
@@ -1811,7 +1959,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 36;
+var APP_VERSAO = 37;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
