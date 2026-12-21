@@ -235,7 +235,7 @@ function download(name, blob) {
 /* ================= armazenamento (IndexedDB) ================= */
 var DB, memOnly = false;
 var SERVS = ['Poda', 'Amarrio', 'Desbrota'];
-var DEFAULT = function () { return { v: 1, colabs: [], servicos: SERVS.slice(), lanc: [], pag: [], lotes: [], maps: {}, fech: [], emps: [], pend: [], faltas: [], cfg: { fechaDia: 6 } }; };
+var DEFAULT = function () { return { v: 1, colabs: [], servicos: SERVS.slice(), lanc: [], pag: [], lotes: [], maps: {}, fech: [], emps: [], pend: [], faltas: [], notas: [], cfg: { fechaDia: 6 } }; };
 var EMPS_INICIAIS = [['frutivita', 'FRUTIVITA'], ['sunvalley', 'SUNVALLEY'], ['ebft', 'EBFT'], ['grand-valle', 'GRAND VALLE'], ['labrunier', 'LABRUNIER']];
 function idb() { return new Promise(function (res, rej) { var r = indexedDB.open('organizador-campo', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
 function load() { return idb().then(function (d) { return new Promise(function (res) { var q = d.transaction('kv').objectStore('kv').get('db'); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; }); }).catch(function () { memOnly = true; return null; }); }
@@ -247,7 +247,7 @@ function persistLocal() {
 /* ================= banco compartilhado (db) ================= */
 var RDB = null, dbMode = 'local', TAB = 't' + Math.random().toString(36).slice(2), srv = null, syncing = null, dirty = false, dbNote = '', dbReady = false, lastSig = '';
 var base = null;
-var COLS = ['colabs', 'lotes', 'fech', 'emps', 'pend', 'faltas'], BUCK = ['lanc', 'pag'], USER = null, denied = false, deferredPrompt = null;
+var COLS = ['colabs', 'lotes', 'fech', 'emps', 'pend', 'faltas', 'notas'], BUCK = ['lanc', 'pag'], USER = null, denied = false, deferredPrompt = null;
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredPrompt = e; });
 window.addEventListener('appinstalled', function () { deferredPrompt = null; toast('App instalado!'); });
 function waitFB() { return new Promise(function (res) { if (window.FB) return res(window.FB); window.addEventListener('fb-ready', function () { res(window.FB); }, { once: true }); setTimeout(function () { res(window.FB || null); }, 20000); }); }
@@ -320,6 +320,7 @@ function applyServer() {
   var arr = function (col) { return Object.keys(srv[col]).map(function (id) { return clone(srv[col][id]); }); };
   DB.colabs = arr('colabs'); DB.lanc = arr('lanc').sort(byData); DB.pag = arr('pag').sort(byData); DB.fech = arr('fech').sort(byData);
   DB.faltas = arr('faltas').sort(byData);
+  DB.notas = arr('notas').sort(byData);
   DB.pend = arr('pend').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
   DB.emps = arr('emps').sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
   DB.lotes = arr('lotes').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
@@ -333,7 +334,7 @@ function softRender() {
   var y = window.scrollY; render(); window.scrollTo(0, y);
 }
 function startDb(db) {
-  RDB = db; dbMode = 'db'; srv = { colabs: {}, lotes: {}, fech: {}, emps: {}, pend: {}, faltas: {}, lanc: {}, pag: {}, cfg: null };
+  RDB = db; dbMode = 'db'; srv = { colabs: {}, lotes: {}, fech: {}, emps: {}, pend: {}, faltas: {}, notas: {}, lanc: {}, pag: {}, cfg: null };
   var need = COLS.concat(BUCK, ['cfg']), got = {}, done = false;
   return new Promise(function (resolve) {
     var finish = function () { if (done) return; done = true; resolve(); };
@@ -871,6 +872,8 @@ function repDados() {
     if (!p.data || p.data < R.de || p.data > R.ate || (emp && (p.emp || '') !== emp) || !colabById(p.c)) return;
     D.pags.push(p); col(p.c).recebeu += p.valor; D.tot.pago += p.valor;
   });
+  D.notas = (DB.notas || []).filter(function (n) { return n.data >= R.de && n.data <= R.ate && (!emp || n.emp === emp); }).sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
+  D.tot.notas = D.notas.reduce(function (a, n) { return a + n.valor; }, 0);
   D.pags.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
   D.listaEmps = Object.keys(D.emps).map(function (k) { var E = D.emps[k]; E.lista = Object.keys(E.linhas).map(function (x) { return E.linhas[x]; }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR') || a.serv.localeCompare(b.serv); }); return E; }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
   D.listaColabs = Object.keys(D.colabs).map(function (k) { return D.colabs[k]; }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
@@ -886,7 +889,17 @@ function vRelatoriosNovo() {
   h += '<label>Empresa</label><select id="repemp">' + empOpts(REP.emp, 'Todas as empresas') + '</select>';
   var dias = Math.round((new Date(R.ate + 'T12:00:00') - new Date(R.de + 'T12:00:00')) / 864e5) + 1;
   h += '<div class="note ok" style="margin:12px 0 10px"><b>' + fmtD(R.de) + (R.de !== R.ate ? ' a ' + fmtD(R.ate) : '') + '</b> · ' + dias + (dias > 1 ? ' dias' : ' dia') + (REP.emp ? ' · ' + esc(empNome(REP.emp)) : ' · todas as empresas') + '</div>';
-  h += '<button class="btn pri block" data-act="rep-pdf" style="font-size:16px;padding:15px"' + (D.listaColabs.length ? '' : ' disabled') + '>Gerar relatório em PDF</button></div>';
+  h += '<button class="btn pri block" data-act="rep-pdf" style="font-size:16px;padding:15px"' + (D.listaColabs.length || D.notas.length ? '' : ' disabled') + '>Gerar relatório em PDF</button></div>';
+  h += '<div class="card" style="padding:14px"><b style="font-size:16px">Notas fiscais</b><div class="hint" style="margin:2px 0 6px">Adicione cada nota emitida. Elas entram no relatório do período e da empresa escolhidos.</div>' +
+    '<form data-form="nota-add"><label style="margin-top:6px">Valor da nota (R$)</label><input name="valor" inputmode="decimal" placeholder="Ex.: 12.500,00" required>' +
+    '<label>Data de emissão</label><input type="date" name="data" value="' + today() + '" required>' +
+    '<label>Empresa (para quem foi emitida)</label><select name="emp" required>' + (REP.emp ? '' : '<option value="">Escolha a empresa…</option>') + empOpts(REP.emp) + '</select>' +
+    '<button class="btn pri block" type="submit" style="margin-top:12px">+ Adicionar nota</button></form>';
+  if (D.notas.length) {
+    h += '<div style="margin-top:14px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)">Notas no período · ' + brl(D.tot.notas) + '</div>';
+    D.notas.slice().reverse().forEach(function (n) { h += '<div class="row" style="cursor:default;margin-top:8px"><div class="av">NF</div><div class="t"><b>' + esc(empNome(n.emp)) + '</b><small>Emitida em ' + fmtD(n.data) + '</small></div><div class="v">' + brl(n.valor) + '</div><button class="x" data-act="nota-del" data-id="' + esc(n.id) + '" title="Apagar nota">×</button></div>'; });
+  } else h += '<div class="hint" style="margin:12px 2px 0">Nenhuma nota nesse período' + (REP.emp ? ' para ' + esc(empNome(REP.emp)) : '') + '.</div>';
+  h += '</div>';
   h += '<div class="grid"><div class="stat"><small>Produzido</small><b>' + brl(D.tot.prod) + '</b></div><div class="stat"><small>Plantas</small><b>' + fmtQ(D.tot.qtd) + '</b></div><div class="stat"><small>Pago no período</small><b class="azul-t">' + brl(D.tot.pago) + '</b></div><div class="stat"><small>Falta pagar (do período)</small><b class="neg">' + brl(D.tot.falta) + '</b></div></div>';
   if (!D.listaColabs.length) h += '<div class="card empty"><b>Nada nesse período</b>Nenhuma produção ou pagamento entre ' + fmtD(R.de) + ' e ' + fmtD(R.ate) + '.</div>';
   else {
@@ -944,6 +957,7 @@ function gerarPdfRel() {
         y -= 62;
         var SV = servCols(D);
         txt('Plantas por serviço:  ' + SV.map(function (k) { return k + ' ' + fmtQ(D.tot.sq[k] || 0); }).join('   ·   '), M, y, { b: 1, s: 10, c: VERDE }); y -= 14;
+        if (D.notas.length) { txt('Notas fiscais emitidas:  ' + D.notas.length + (D.notas.length === 1 ? ' nota' : ' notas') + '  ·  ' + brl(D.tot.notas), M, y, { b: 1, s: 10, c: TINTA }); y -= 14; }
         txt(D.listaColabs.length + ' colaboradores · ' + D.listaEmps.length + (D.listaEmps.length === 1 ? ' empresa' : ' empresas') + ' · ' + D.pags.length + (D.pags.length === 1 ? ' pagamento' : ' pagamentos') + ' no período', M, y, { s: 9, c: CINZA }); y -= 6;
         // resumo por empresa
         if (D.listaEmps.length) {
@@ -953,6 +967,15 @@ function gerarPdfRel() {
           tabela(cE,
             D.listaEmps.map(function (E) { var n = {}; E.lista.forEach(function (l) { n[l.c] = 1; }); return [E.nome, String(Object.keys(n).length)].concat(SV.map(function (k) { return E.sq[k] ? fmtQ(E.sq[k]) : '-'; })).concat([fmtQ(E.qtd), brl(E.total)]); }),
             ['Total', null].concat(SV.map(function (k) { return fmtQ(D.tot.sq[k] || 0); })).concat([fmtQ(D.tot.qtd), brl(D.tot.prod)]));
+        }
+        // notas fiscais
+        if (D.notas.length) {
+          titulo('Notas fiscais emitidas no período', brl(D.tot.notas));
+          var porE = {}; D.notas.forEach(function (n) { var x = porE[n.emp] || (porE[n.emp] = { n: 0, v: 0 }); x.n++; x.v += n.valor; });
+          var ks = Object.keys(porE).sort(function (a, b) { return empNome(a).localeCompare(empNome(b), 'pt-BR'); });
+          if (ks.length > 1) tabela([{ t: 'Empresa', w: 250 }, { t: 'Notas', w: 80, a: 'r' }, { t: 'Valor das notas', w: W - 2 * M - 330, a: 'r' }], ks.map(function (k) { return [empNome(k), String(porE[k].n), brl(porE[k].v)]; }), ['Total', String(D.notas.length), brl(D.tot.notas)]);
+          tabela([{ t: 'Data de emissão', w: 110 }, { t: 'Empresa', w: 270 }, { t: 'Valor da nota', w: W - 2 * M - 380, a: 'r' }],
+            D.notas.map(function (n) { return [fmtD(n.data), empNome(n.emp), brl(n.valor)]; }), ['Total', null, brl(D.tot.notas)]);
         }
         // produção por empresa
         D.listaEmps.forEach(function (E) {
@@ -1722,6 +1745,7 @@ document.addEventListener('click', function (e) {
     });
   }
   else if (act === 'emp-painel') abrirPainelColabEmp(id, a.getAttribute('data-emp'));
+  else if (act === 'nota-del') { var nt = (DB.notas || []).filter(function (x) { return x.id === id; })[0]; if (nt) ask('Apagar esta nota?\n\n' + empNome(nt.emp) + ' · ' + fmtD(nt.data) + '\nValor: ' + brl(nt.valor), 'Apagar', true).then(function (ok) { if (!ok) return; DB.notas = DB.notas.filter(function (x) { return x.id !== id; }); save(); render(); toast('Nota apagada'); }); }
   else if (act === 'rep-per') { REP.per = a.getAttribute('data-v'); if (REP.per === 'pers' && !REP.de) { REP.de = addD(today(), -2); REP.ate = today(); } vRelatoriosNovo(); }
   else if (act === 'rep-pdf') { a.disabled = true; gerarPdfRel().then(function (r) { a.disabled = false; abrirPdfPronto(r); }).catch(function (e) { a.disabled = false; console.error(e); toast('Não consegui gerar o PDF. Verifique a internet e tente de novo.'); }); }
   else if (act === 'pdf-share' && ultimoPdf) { navigator.share({ files: [new File([ultimoPdf.blob], ultimoPdf.nome, { type: 'application/pdf' })], title: ultimoPdf.nome }).catch(function () {}); }
@@ -1798,6 +1822,16 @@ document.addEventListener('submit', function (e) {
     var mot = f.obs.value.trim();
     DB.pag.push({ id: uid(), c: id, data: f.data.value || today(), valor: Math.round(vv * 100), obs: 'Vale: ' + (mot || 'adiantamento'), tipo: 'vale', emp: f.emp.value || '' });
     save(); mclose(); render(); toast('Vale registrado · ' + brl(Math.round(vv * 100)));
+    return;
+  }
+  if (k === 'nota-add') {
+    var vN = parseNum(f.valor.value), dN = f.data.value, eN = f.emp.value;
+    if (!(vN > 0)) { toast('Valor da nota inválido'); return; }
+    if (!dN) { toast('Escolha a data de emissão'); return; }
+    if (!eN) { toast('Escolha a empresa'); return; }
+    DB.notas = DB.notas || []; DB.notas.push({ id: uid(), valor: Math.round(vN * 100), data: dN, emp: eN, em: new Date().toISOString() });
+    save(); render();
+    var R0 = repRange(); toast('✓ Nota adicionada: ' + empNome(eN) + ' · ' + brl(Math.round(vN * 100)) + (dN < R0.de || dN > R0.ate ? ' (fora do período escolhido)' : ''));
     return;
   }
   if (k === 'painel-pagar') {
@@ -1964,7 +1998,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 39;
+var APP_VERSAO = 40;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
