@@ -147,6 +147,7 @@
   .seg button.on{background:var(--g);color:#fff}
   .seg.chave button{font-size:13.5px;padding:12px 4px}
   .seg button.on.azul{background:#2563eb}
+  .stat.big.verm{background:linear-gradient(135deg,#7f1d1d 0%,#dc2626 60%,#f87171 130%)}
   .stat.big.azul{background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 60%,#60a5fa 130%)}
   .azul-t{color:#3b82f6}
   .btn.danger{background:linear-gradient(135deg,#dc2626,#b91c1c);border-color:transparent;color:#fff}
@@ -464,9 +465,10 @@ function rowsColabs(list, q) {
   var k = norm(q), out = list.filter(function (x) { return !k || norm(x.c.nome).indexOf(k) >= 0; });
   if (!out.length) return '<div class="empty">Nenhum colaborador encontrado.</div>';
   return out.map(function (x) {
-    var sal = x.s.sal, cls = sal > 0 ? 'pos' : (sal < 0 ? 'neg' : 'muted');
+    var sal = x.s.sal, cls = sal > 0 ? 'neg' : (sal < 0 || x.s.pago > 0 ? 'azul-t' : 'muted');
+    var et = sal > 0 ? 'falta receber' : (sal < 0 ? 'pago a mais' : (x.s.pago > 0 ? '✓ pago' : ''));
     var sub = x.s.ult ? 'Último pagamento: ' + fmtD(x.s.ult.data) + ' · ' + brl(x.s.ult.valor) : 'Nenhum pagamento ainda';
-    return '<a class="row" href="#/colab/' + esc(x.c.id) + '"><div class="av">' + esc(initials(x.c.nome)) + '</div><div class="t"><b>' + esc(x.c.nome) + '</b><small>' + sub + '</small></div><div class="v ' + cls + '">' + (sal < 0 ? '−' + brl(-sal) : brl(sal)) + '</div></a>';
+    return '<a class="row" href="#/colab/' + esc(x.c.id) + '"><div class="av">' + esc(initials(x.c.nome)) + '</div><div class="t"><b>' + esc(x.c.nome) + '</b><small>' + sub + '</small></div><div style="text-align:right"><div class="v ' + cls + '">' + (sal < 0 ? '+' + brl(-sal) : brl(sal)) + '</div>' + (et ? '<div class="' + cls + '" style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.03em">' + et + '</div>' : '') + '</div></a>';
   }).join('');
 }
 
@@ -510,7 +512,7 @@ function htmlVales(c) {
   if (!vs.length) h += '<div class="muted" style="padding:10px 0;font-size:14px">Nenhum vale ou adiantamento registrado.</div>';
   else {
     h += '<div class="muted" style="padding:8px 0 2px;font-size:13px">Total já adiantado: <b style="color:var(--ink)">' + brl(tot) + '</b> · ' + vs.length + (vs.length > 1 ? ' registros' : ' registro') + '</div>';
-    vs.forEach(function (p) { h += '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>' + esc(String(p.obs || 'Vale').replace(/^Vale:\s*/, '') || 'Vale') + '</b><small>' + fmtD(p.data) + (p.emp ? ' · ' + esc(empNome(p.emp)) : '') + '</small></div><div class="v neg">− ' + brl(p.valor) + '</div><button class="x" data-act="del-p" data-id="' + esc(p.id) + '" title="Apagar">×</button></div>'; });
+    vs.forEach(function (p) { h += '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>' + esc(String(p.obs || 'Vale').replace(/^Vale:\s*/, '') || 'Vale') + '</b><small>' + fmtD(p.data) + (p.emp ? ' · ' + esc(empNome(p.emp)) : '') + '</small></div><div class="v azul-t">− ' + brl(p.valor) + '</div><button class="x" data-act="del-p" data-id="' + esc(p.id) + '" title="Apagar">×</button></div>'; });
   }
   h += '<button class="btn block" data-act="vale" data-id="' + esc(c.id) + '" style="margin-top:10px">＋ Registrar vale / adiantamento</button>';
   h += '<div class="hint">O vale é descontado do que ele tem a receber.</div></div>';
@@ -526,9 +528,10 @@ function vColab(id) {
   (DB.faltas || []).forEach(function (f) { if (f.c === id) ev.push({ t: 'f', d: f.data, o: 2, x: f }); });
   ev.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : a.o - b.o; });
   var lim = location.hash.indexOf('todos') >= 0 ? 1e9 : 60, shown = ev.slice(0, lim);
-  var h = '<div class="grid"><div class="stat big"><small>' + (s.sal < 0 ? 'Pago a mais' : 'A receber') + '</small><b>' + brl(Math.abs(s.sal)) + '</b></div>' +
-    '<div class="stat"><small>Produzido (total)</small><b>' + brl(s.prod) + '</b></div><div class="stat"><small>Já pago</small><b>' + brl(s.pago) + '</b></div></div>';
-  if (s.ult) h += '<div class="note ok">Último pagamento: <b>' + fmtD(s.ult.data) + '</b> — ' + brl(s.ult.valor) + '</div>';
+  var h = '<div class="grid"><div class="stat big ' + (s.sal > 0 ? 'verm' : 'azul') + '"><small>' + (s.sal < 0 ? 'Pago a mais' : s.sal > 0 ? 'Falta receber' : (s.pago > 0 ? 'Tudo pago' : 'A receber')) + '</small><b>' + (s.sal === 0 && s.pago > 0 ? '✓ ' : '') + brl(Math.abs(s.sal)) + '</b></div>' +
+    '<div class="stat"><small>Produzido (total)</small><b>' + brl(s.prod) + '</b></div><div class="stat"><small>Já pago</small><b class="azul-t">' + brl(s.pago) + '</b></div></div>';
+  var PL = pagoPorLanc();
+  if (s.ult) h += '<div class="note" style="background:rgba(59,130,246,.14);color:#3b82f6">Último pagamento: <b>' + fmtD(s.ult.data) + '</b> — ' + brl(s.ult.valor) + '</div>';
   h += htmlFicha(c);
   h += htmlVales(c);
   h += '<div style="display:flex;gap:10px;margin-bottom:6px"><button class="btn pri" style="flex:1" data-act="pay" data-id="' + esc(id) + '">Registrar pagamento</button>' +
@@ -538,12 +541,12 @@ function vColab(id) {
   shown.forEach(function (e) {
     if (e.t === 'l') {
       var l = e.x;
-      h += '<div class="tl"><div class="d">' + fmtDs(l.data) + '</div><div class="t"><b>' + esc(l.serv || 'Serviço') + '</b><small>' + fmtQ(l.qtd) + ' × ' + fmtU(l.vu) + ' · ' + esc(empNome(l.emp)) + '</small></div><div class="v pos">+ ' + brl(l.total) + '</div><button class="x" data-act="lanc-edit" data-solo="1" data-id="' + esc(l.id) + '" title="Editar" style="color:var(--g)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button><button class="x" data-act="del-l" data-id="' + esc(l.id) + '" title="Apagar">×</button></div>';
+      h += '<div class="tl"><div class="d">' + fmtDs(l.data) + '</div><div class="t"><b>' + esc(l.serv || 'Serviço') + '</b><small>' + fmtQ(l.qtd) + ' × ' + fmtU(l.vu) + ' · ' + esc(empNome(l.emp)) + ((PL[l.id] || 0) >= l.total ? ' · <span class="azul-t" style="font-weight:800">✓ pago</span>' : (PL[l.id] > 0 ? ' · <span class="neg" style="font-weight:800">falta ' + brl(l.total - PL[l.id]) + '</span>' : ' · <span class="neg" style="font-weight:800">a receber</span>')) + '</small></div><div class="v ' + ((PL[l.id] || 0) >= l.total ? 'azul-t' : 'neg') + '">+ ' + brl(l.total) + '</div><button class="x" data-act="lanc-edit" data-solo="1" data-id="' + esc(l.id) + '" title="Editar" style="color:var(--g)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button><button class="x" data-act="del-l" data-id="' + esc(l.id) + '" title="Apagar">×</button></div>';
     } else if (e.t === 'f') {
       h += '<div class="tl"><div class="d">' + fmtDs(e.x.data) + '</div><div class="t"><b style="color:var(--amb)">Faltou</b><small>' + esc(empNome(e.x.emp)) + '</small></div><div class="v muted">—</div><button class="x" data-act="del-falta" data-id="' + esc(e.x.id) + '" title="Apagar">×</button></div>';
     } else {
       var p = e.x;
-      h += '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>' + (p.tipo === 'vale' ? 'Vale / adiantamento' : 'Pagamento') + (p.emp ? ' · ' + esc(empNome(p.emp)) : '') + '</b><small>' + esc(p.obs || fmtD(p.data)) + '</small></div><div class="v neg">− ' + brl(p.valor) + '</div><button class="x" data-act="del-p" data-id="' + esc(p.id) + '" title="Apagar">×</button></div>';
+      h += '<div class="tl"><div class="d">' + fmtDs(p.data) + '</div><div class="t"><b>' + (p.tipo === 'vale' ? 'Vale / adiantamento' : 'Pagamento') + (p.emp ? ' · ' + esc(empNome(p.emp)) : '') + '</b><small>' + esc(p.obs || fmtD(p.data)) + '</small></div><div class="v azul-t">− ' + brl(p.valor) + '</div><button class="x" data-act="del-p" data-id="' + esc(p.id) + '" title="Apagar">×</button></div>';
     }
   });
   h += '</div>';
@@ -1808,7 +1811,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 33;
+var APP_VERSAO = 34;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
