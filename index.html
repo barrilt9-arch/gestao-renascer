@@ -84,6 +84,8 @@
   nav.bottom a{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:9.5px;font-weight:800;color:var(--muted);padding:6px 0;border-radius:14px;text-transform:uppercase;letter-spacing:.03em;max-width:110px}
   nav.bottom a i{font-style:normal;font-size:20px;line-height:1.15}
   nav.bottom a.on{color:var(--g);background:var(--gl)}
+  nav.bottom{padding-left:2px;padding-right:2px}
+  nav.bottom a{font-size:7.6px!important;letter-spacing:0!important;padding:6px 1px;line-height:1.15;text-align:center;border-radius:12px}
   #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(8px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:99px;font-size:14px;font-weight:700;z-index:80;opacity:0;pointer-events:none;transition:.25s;max-width:90vw;text-align:center}
   #toast.show{opacity:1;transform:translateX(-50%)}
   #modal[hidden]{display:none}
@@ -154,7 +156,8 @@
 <nav class="bottom" id="nav">
   <a href="#/" data-r="home"><i>▦</i>Empresas</a>
   <a href="#/colabs" data-r="colabs" style="font-size:8.5px;letter-spacing:0"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:2px auto 1px" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></i>Colaboradores</a>
-  <a href="#/relatorios" data-r="relatorios"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:2px auto 1px" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></i>Relatórios</a>
+  <a href="#/semanal" data-r="semanal" style="font-size:8.5px;letter-spacing:0;line-height:1.1"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:2px auto 1px" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></i>Gestão semanal</a>
+  <a href="#/relatorios" data-r="relatorios" style="font-size:8.5px;letter-spacing:0"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:2px auto 1px" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></i>Relatórios</a>
   <a href="#/importar" data-r="importar"><i>⇪</i>Importar</a>
   <a href="#/mais" data-r="mais"><i>≡</i>Mais</a>
 </nav>
@@ -836,8 +839,12 @@ function pagoPorLanc() { // pagamentos cobrem primeiro a produção mais antiga 
   });
   return out;
 }
-function vRelatorios() {
+function vRelatoriosNovo() {
   setTop('Relatórios');
+  $('#app').innerHTML = '<div class="card empty" style="margin-top:14px"><b>Relatórios</b>Em breve.</div>';
+}
+function vRelatorios() {
+  setTop('Gestão semanal');
   var hoje = today(), passIni = addD(segDe(hoje), -7), passFim = addD(passIni, 6), mesPass = passIni.slice(0, 7);
   if (!REL.mes) REL.mes = segDe(hoje).slice(0, 7);
   if (REL.emp && !empById(REL.emp)) REL.emp = '';
@@ -871,9 +878,9 @@ function vRelatorios() {
   trab.forEach(function (x) {
     var c = colabById(x.c);
     var fx = falta(x);
-    h += '<a class="row relrow' + (fx > 0 ? ' row-deve' : ' row-pago') + '" href="#/colab/' + esc(c.id) + '" data-nome="' + esc(norm(c.nome)) + '"' + (q && norm(c.nome).indexOf(q) < 0 ? ' hidden' : '') + '><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><div class="wk">' +
-      x.w.map(function (v, i) { return '<span class="' + (REL.sem === i ? 'on' : '') + (v ? (x.f[i] > 0 ? ' deve' : '') : ' z') + '"><em>S' + (i + 1) + '</em>' + (v ? brl(v).replace('R$\u00a0', '').replace('R$ ', '') : 'não foi') + '</span>'; }).join('') +
-      '</div></div><div class="v ' + (fx > 0 ? 'neg' : 'azul-t') + '">' + brl(val(x)) + '<small style="display:block;font-size:10.5px;font-weight:800;text-align:right;color:' + (fx > 0 ? 'var(--red)">' + (fx < val(x) ? 'falta ' + brl(fx) : 'falta pagar') : '#3b82f6">✓ pago') + '</small>' + (REL.sem !== -1 ? '<small style="display:block;font-size:11px;color:var(--muted);font-weight:700;text-align:right">mês ' + brl(x.t) + '</small>' : '') + '</div></a>';
+    h += '<div class="row relrow" style="cursor:default" data-nome="' + esc(norm(c.nome)) + '"' + (q && norm(c.nome).indexOf(q) < 0 ? ' hidden' : '') + '><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><div class="wk">' +
+      x.w.map(function (v, i) { return '<span class="' + (REL.sem === i ? 'on' : '') + (v ? '' : ' z') + '"><em>S' + (i + 1) + '</em>' + (v ? brl(v).replace('R$\u00a0', '').replace('R$ ', '') : 'não foi') + '</span>'; }).join('') +
+      '</div></div><div class="v pos">' + brl(val(x)) + (REL.sem !== -1 ? '<small style="display:block;font-size:11px;color:var(--muted);font-weight:700;text-align:right">mês ' + brl(x.t) + '</small>' : '') + '</div></div>';
   });
   if (REL.sem !== -1) { var fora = lista.filter(function (x) { return !(val(x) > 0); }); if (fora.length) h += '<div class="hint" style="margin:6px 4px 12px">Não trabalharam nessa semana (mas têm produção no mês): ' + fora.map(function (x) { return esc(colabById(x.c).nome); }).join(', ') + '.</div>'; }
   $('#app').innerHTML = h;
@@ -1745,7 +1752,7 @@ function render() {
   var r = route();
   document.querySelectorAll('#nav a').forEach(function (a) { var n = a.getAttribute('data-r'); a.classList.toggle('on', n === r.name || (n === 'colabs' && r.name === 'colab') || (n === 'home' && (r.name === 'empresa' || r.name === 'empresas'))); });
   if (r.name !== 'importar' && imp && imp.step === 'pick') imp = null;
-  ({ home: vHome, colabs: vColabs, colab: function () { vColab(r.id); }, importar: vImportar, lancar: vLancar, mais: vMais, semana: function () { vSemana(r.id); }, relatorios: vRelatorios, empresas: vHome, empresa: function () { vEmpresa(r.id); } }[r.name] || vHome)();
+  ({ home: vHome, colabs: vColabs, colab: function () { vColab(r.id); }, importar: vImportar, lancar: vLancar, mais: vMais, semana: function () { vSemana(r.id); }, semanal: vRelatorios, relatorios: vRelatoriosNovo, empresas: vHome, empresa: function () { vEmpresa(r.id); } }[r.name] || vHome)();
   if (r.name !== 'colab' && location.hash !== ultimaRota) window.scrollTo(0, 0);
   ultimaRota = location.hash;
 }
@@ -1798,7 +1805,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 31;
+var APP_VERSAO = 32;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
