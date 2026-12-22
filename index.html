@@ -89,6 +89,8 @@
   #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(8px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:99px;font-size:14px;font-weight:700;z-index:80;opacity:0;pointer-events:none;transition:.25s;max-width:90vw;text-align:center}
   #toast.show{opacity:1;transform:translateX(-50%)}
   #modal[hidden]{display:none}
+  #offbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 62px);z-index:60;background:#7c2d12;color:#fff;font-size:12.5px;font-weight:700;line-height:1.35;padding:9px 12px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+  #offbar[hidden]{display:none}
   .perrep{display:flex;flex-wrap:wrap;gap:6px}
   .perrep button{flex:1 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 12px;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
   .perrep button.on{background:var(--g);border-color:var(--g);color:#fff}
@@ -168,6 +170,7 @@
   <a href="#/mais" data-r="mais"><i>≡</i>Mais</a>
 </nav>
 <div id="toast"></div>
+<div id="offbar" hidden>⚠️ Sem internet: as alterações estão guardadas neste celular e vão salvar sozinhas quando a internet voltar. Não apague os dados do app.</div>
 <div id="modal" hidden></div>
 <div id="ask" hidden></div>
 
@@ -252,10 +255,44 @@ window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault()
 window.addEventListener('appinstalled', function () { deferredPrompt = null; toast('App instalado!'); });
 function waitFB() { return new Promise(function (res) { if (window.FB) return res(window.FB); window.addEventListener('fb-ready', function () { res(window.FB); }, { once: true }); setTimeout(function () { res(window.FB || null); }, 20000); }); }
 function persist() { return dbMode === 'db' ? runSync() : persistLocal(); }
-function save() { if (dbMode === 'db') dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(persist, 150); }
+function save() { plCache = null; if (dbMode === 'db') dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(persist, 150); }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 function byData(a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; }
+/* ---------- proteção: alterações que ainda não chegaram no banco ficam guardadas no aparelho ---------- */
+function filaLer() { try { return JSON.parse(localStorage.getItem('gr_fila') || '{}') || {}; } catch (e) { return {}; } }
+function filaGravar(f) { try { var vazio = !Object.keys(f).some(function (k) { return f[k] && Object.keys(f[k]).length; }); if (vazio) localStorage.removeItem('gr_fila'); else localStorage.setItem('gr_fila', JSON.stringify(f)); } catch (e) {} }
+function filaMarcar(col, grp, cur) {
+  var f = filaLer(), fc = f[col] || (f[col] = {});
+  grp.add.forEach(function (x) { fc[x.id] = x; });
+  grp.del.forEach(function (id) { if (!cur[id]) fc[id] = null; });
+  filaGravar(f);
+}
+function filaLimpar(col, grp) {
+  var f = filaLer(), fc = f[col]; if (!fc) return;
+  grp.add.forEach(function (x) { if (fc[x.id] && JSON.stringify(fc[x.id]) === JSON.stringify(x)) delete fc[x.id]; });
+  grp.del.forEach(function (id) { if (fc[id] === null) delete fc[id]; });
+  filaGravar(f);
+}
+function filaReaplicar() {
+  var f = filaLer(), n = 0;
+  BUCK.forEach(function (col) {
+    var fc = f[col]; if (!fc) return; DB[col] = DB[col] || [];
+    Object.keys(fc).forEach(function (id) {
+      var x = fc[id], ix = -1; DB[col].some(function (y, i) { if (y.id === id) { ix = i; return true; } return false; });
+      if (x === null) { if (ix >= 0) { DB[col].splice(ix, 1); n++; } else delete fc[id]; }
+      else if (ix < 0) { DB[col].push(x); n++; }
+      else if (JSON.stringify(DB[col][ix]) !== JSON.stringify(x)) { DB[col][ix] = x; n++; }
+      else delete fc[id];
+    });
+  });
+  filaGravar(f);
+  if (n) { DB.lanc.sort(byData); DB.pag.sort(byData); save(); toast('Recuperei ' + n + (n > 1 ? ' alterações que não tinham sido salvas' : ' alteração que não tinha sido salva') + '. Enviando agora.'); }
+}
+function avisoOffline(on) {
+  var b = $('#offbar'); if (!b) return;
+  b.hidden = !on;
+}
 function runSync() {
   dirty = true;
   if (syncing) return syncing;
@@ -288,12 +325,13 @@ function syncOnce() {
     (DB[col] || []).forEach(function (x) { cur[x.id] = x; });
     Object.keys(cur).forEach(function (id) { var x = cur[id], o = B[col][id]; if (o && JSON.stringify(o) === JSON.stringify(x)) return; if (o && key(o) !== key(x)) g(key(o)).del.push(id); g(key(x)).add.push(clone(x)); });
     Object.keys(B[col]).forEach(function (id) { if (!cur[id]) g(key(B[col][id])).del.push(id); });
-    Object.keys(groups).forEach(function (k) { ops.push(function () { return bucketWrite(col, k, groups[k]); }); });
+    Object.keys(groups).forEach(function (k) { var gk = groups[k]; filaMarcar(col, gk, cur); ops.push(function () { return bucketWrite(col, k, gk).then(function () { filaLimpar(col, gk); }); }); });
   });
   var cb = JSON.stringify(cfgAtual());
   if (!B.cfg || cb !== JSON.stringify(B.cfg)) { var body = JSON.parse(cb); ops.push(function () { return RDB.doc('cfg/geral').set(body); }); }
+  var prevBase = base;
   base = retrato();
-  return pool(ops, 4);
+  return pool(ops, 4).then(function () { avisoOffline(false); }, function (e) { base = prevBase; avisoOffline(true); throw e; });
 }
 function bucketWrite(col, key, grp) {
   if (RDB.bucket) return RDB.bucket(col, key, grp);
@@ -312,7 +350,7 @@ function dbFail(e) {
   else if (c === 'invalid_argument') toast('Sem permissão para salvar. Peça ao dono do app acesso de Editor.');
   else if (c === 'quota_exceeded') toast('O banco de dados está cheio. Peça ajuda ao Claude para liberar espaço.');
   else if (c === 'revoked' || c === 'not_granted' || c === 'capability_disabled' || c === 'capability_removed') toast('Conexão com o banco perdida. Feche e abra o app de novo.');
-  else { toast('Sem conexão. Vou tentar salvar de novo…'); return sleep(4000).then(function () { dirty = true; }); }
+  else { avisoOffline(true); return sleep(4000).then(function () { dirty = true; }); }
 }
 function applyServer() {
   if (!srv || syncing || dirty) return;
@@ -325,7 +363,7 @@ function applyServer() {
   DB.emps = arr('emps').sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
   DB.lotes = arr('lotes').sort(function (a, b) { return a.em < b.em ? -1 : 1; });
   if (srv.cfg) { DB.cfg = { fechaDia: srv.cfg.fechaDia != null ? srv.cfg.fechaDia : 6, seeds: clone(srv.cfg.seeds || {}) }; DB.maps = clone(srv.cfg.maps || {}); }
-  base = retrato(); if (!srv.cfg) base.cfg = null;
+  base = retrato(); if (!srv.cfg) base.cfg = null; plCache = null;
   if (dbReady) softRender();
 }
 function softRender() {
@@ -811,11 +849,10 @@ function fechaDia() { return DB.cfg && DB.cfg.fechaDia != null ? DB.cfg.fechaDia
 function addD(s, n) { var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); }
 function weekEnd(s) { var d = new Date(s + 'T12:00:00'), k = (fechaDia() - d.getDay() + 7) % 7; d.setDate(d.getDate() + k); return ymd(d); }
 function semana(fim, emp) {
-  var ini = addD(fim, -6), m = {}, tot = { prod: 0, pagar: 0 };
-  DB.colabs.forEach(function (c) { m[c.id] = { c: c, semana: 0, ate: 0, pago: 0, por: {}, gAte: 0, gPago: 0 }; });
-  DB.lanc.forEach(function (l) { var x = m[l.c]; if (!x || l.data > fim) return; x.gAte += l.total; if (emp && (l.emp || '') !== emp) return; x.ate += l.total; if (l.data >= ini) { x.semana += l.total; x.por[l.serv] = (x.por[l.serv] || 0) + l.total; } });
-  DB.pag.forEach(function (p) { var x = m[p.c]; if (!x) return; x.gPago += p.valor; if (emp && (p.emp || '') !== emp) return; x.pago += p.valor; });
-  var list = Object.keys(m).map(function (k) { var x = m[k]; x.pagar = Math.max(0, x.ate - x.pago); if (emp) x.pagar = Math.min(x.pagar, Math.max(0, x.gAte - x.gPago)); x.ant = x.pagar - x.semana; tot.prod += x.semana; tot.pagar += x.pagar; return x; }).filter(function (x) { return x.semana > 0 || x.pagar > 0; });
+  var ini = addD(fim, -6), m = {}, tot = { prod: 0, pagar: 0 }, PL = pagoPorLanc();
+  DB.colabs.forEach(function (c) { m[c.id] = { c: c, semana: 0, ate: 0, falta: 0, por: {} }; });
+  DB.lanc.forEach(function (l) { var x = m[l.c]; if (!x || l.data > fim) return; if (emp && (l.emp || '') !== emp) return; x.ate += l.total; x.falta += Math.max(0, l.total - (PL[l.id] || 0)); if (l.data >= ini) { x.semana += l.total; x.por[l.serv] = (x.por[l.serv] || 0) + l.total; } });
+  var list = Object.keys(m).map(function (k) { var x = m[k]; x.pagar = x.falta; x.ant = x.pagar - x.semana; tot.prod += x.semana; tot.pagar += x.pagar; return x; }).filter(function (x) { return x.semana > 0 || x.pagar > 0; });
   list.sort(function (a, b) { return a.c.nome.localeCompare(b.c.nome, 'pt-BR'); });
   return { ini: ini, fim: fim, list: list, tot: tot };
 }
@@ -835,7 +872,12 @@ function semanasDoMes(mes) { // semanas (seg a dom) cuja segunda-feira cai no m�
 }
 function pes(n) { return n === 0 ? 'ninguém' : n + (n === 1 ? ' pessoa' : ' pessoas'); }
 function mesMais(mes, n) { var y = +mes.slice(0, 4), m = +mes.slice(5, 7) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + '-' + p2(m + 1); }
-function pagoPorLanc() { // pagamentos cobrem primeiro a produção mais antiga (da empresa do pagamento, depois o resto)
+var plCache = null;
+function pagoPorLanc() {
+  if (plCache && Date.now() - plCache.t < 800) return plCache.v;
+  var v = pagoPorLanc0(); plCache = { t: Date.now(), v: v }; return v;
+}
+function pagoPorLanc0() { // pagamentos cobrem primeiro a produção mais antiga (da empresa do pagamento, depois o resto)
   var out = {}, porC = {};
   DB.lanc.forEach(function (l) { (porC[l.c] || (porC[l.c] = { ls: [], ps: [] })).ls.push(l); out[l.id] = 0; });
   DB.pag.forEach(function (p) { if (porC[p.c]) porC[p.c].ps.push(p); });
@@ -857,7 +899,8 @@ function repRange() {
   return { de: addD(t, -(n - 1)), ate: t };
 }
 function repDados() {
-  var R = repRange(), emp = REP.emp, PL = pagoPorLanc(), S = saldos(emp ? emp : undefined);
+  var R = repRange(), emp = REP.emp, PL = pagoPorLanc(), S = saldos();
+  if (emp) { var SE = {}; empResumo(emp).list.forEach(function (x) { SE[x.c.id] = { sal: x.pagarAll }; }); S = SE; }
   var D = { de: R.de, ate: R.ate, emp: emp, emps: {}, colabs: {}, pags: [], tot: { prod: 0, qtd: 0, pago: 0, falta: 0, sq: {} } };
   var col = function (id) { return D.colabs[id] || (D.colabs[id] = { id: id, nome: (colabById(id) || {}).nome || '—', qtd: 0, gerou: 0, recebeu: 0, falta: 0, saldo: S[id] ? S[id].sal : 0, servs: {}, sq: {} }); };
   DB.lanc.forEach(function (l) {
@@ -1716,6 +1759,10 @@ function resolverPend(k, v) {
 }
 
 /* ---------- Mais ---------- */
+function copiasHtml() {
+  var cs = copiasAuto(); if (!cs.length) return '';
+  return '<div style="margin-top:12px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)">Cópias automáticas neste aparelho</div>' + cs.map(function (c, i) { return '<div class="row" style="cursor:default;margin-top:8px"><div class="t"><b>' + fmtD(c.dia) + '</b><small>' + c.nc + ' colaboradores · ' + c.nl + ' lançamentos · ' + c.np + ' pagamentos</small></div><button class="btn sm" data-act="copia-baixar" data-v="' + i + '">Baixar</button></div>'; }).join('') + '<div class="hint">O app guarda sozinho uma cópia por dia. Se algo for apagado sem querer, baixe a cópia e use “Restaurar backup”.</div>';
+}
 function vMais() {
   setTop('Mais');
   var h = '<h2>Funções</h2><div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
@@ -1727,17 +1774,27 @@ function vMais() {
     '<label class="btn block" style="margin:0;text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink)">Restaurar backup<input type="file" id="rest" accept=".json" hidden></label>' +
     '<div class="note ok" style="margin-bottom:0">✓ Conectado como <b>' + esc(USER && USER.email) + '</b>. Tudo o que você lança aparece na hora para quem tem acesso.</div>' +
     (dbNote ? '<div class="note err">' + esc(dbNote) + '</div>' : '') +
-    '<div class="hint">Faça backup de tempos em tempos, por segurança.</div>' +
+    '<div class="hint">Faça backup de tempos em tempos, por segurança.</div>' + copiasHtml() +
     (memOnly ? '<div class="note err">Este navegador não permite guardar dados. Use backup sempre.</div>' : '') + '</div>';
   var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
   h += '<h2>Instalar no celular</h2><div class="card">' + (standalone ? '<div class="note ok" style="margin:0">✓ O app está instalado neste aparelho.</div>' : (deferredPrompt ? '<button class="btn pri block" data-act="install">Instalar app</button>' : '<div class="hint" style="margin:0;line-height:1.6"><b>Android (Chrome):</b> toque nos 3 pontinhos ⋮ e em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).<br><b>iPhone (Safari):</b> toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</div>')) + '</div>';
   h += '<button class="btn block" data-act="atualizar" style="margin-bottom:8px">Buscar atualização do app</button><div class="hint" style="margin:-2px 4px 12px;text-align:center">Versão ' + APP_VERSAO + '</div>';
   h += '<button class="btn block" data-act="logout" style="margin-bottom:8px">Sair da conta</button>';
-  h += '<button class="btn block red" data-act="wipe" style="margin-top:6px">Apagar todos os dados</button>';
   $('#app').innerHTML = h;
   $('#rest').addEventListener('change', function (e) { if (e.target.files[0]) restore(e.target.files[0]); });
   $('#fdia').addEventListener('change', function (e) { DB.cfg = DB.cfg || {}; DB.cfg.fechaDia = parseInt(e.target.value, 10); fsel = null; save(); toast('Dia do fechamento salvo'); });
 }
+function copiasAuto() { try { return JSON.parse(localStorage.getItem('gr_copias') || '[]') || []; } catch (e) { return []; } }
+function copiaAutomatica() {
+  if (!dbReady || !DB || !DB.colabs || !DB.colabs.length) return;
+  var hj = today(), cs = copiasAuto().filter(function (c) { return c && c.dia; });
+  if (cs.length && cs[0].dia === hj) return;
+  var dados = JSON.stringify(DB); if (dados.length > 1800000) return;
+  cs.unshift({ dia: hj, nc: DB.colabs.length, nl: (DB.lanc || []).length, np: (DB.pag || []).length, d: dados });
+  cs = cs.slice(0, 2);
+  while (cs.length) { try { localStorage.setItem('gr_copias', JSON.stringify(cs)); return; } catch (e) { cs.pop(); } }
+}
+function baixarJson(nome, obj) { download(nome, new Blob([typeof obj === 'string' ? obj : JSON.stringify(obj)], { type: 'application/json' })); }
 function restore(f) {
   var rd = new FileReader();
   rd.onload = function () {
@@ -1746,6 +1803,7 @@ function restore(f) {
       if (!d || !Array.isArray(d.colabs) || !Array.isArray(d.lanc) || !Array.isArray(d.pag)) throw new Error('arquivo não é um backup deste app');
       ask('Isto substitui TODOS os dados atuais pelos do backup (' + d.colabs.length + ' colaboradores). Continuar?', 'Restaurar', true).then(function (ok) {
         if (!ok) return;
+        baixarJson('antes-de-restaurar-' + today() + '.json', DB);
         DB = Object.assign(DEFAULT(), d); DB.servicos = SERVS.slice(); persist().then(function () { toast('Backup restaurado.'); render(); });
       });
     } catch (e) { toast('Backup inválido: ' + e.message); }
@@ -1917,6 +1975,7 @@ document.addEventListener('click', function (e) {
   }
 
   else if (act === 'export-xlsx') exportXlsx();
+  else if (act === 'copia-baixar') { var cc = copiasAuto()[+a.getAttribute('data-v')]; if (cc) { baixarJson('copia-automatica-' + cc.dia + '.json', cc.d); toast('Cópia baixada'); } }
   else if (act === 'backup') { download('backup-gestao-renascer-' + today() + '.json', new Blob([JSON.stringify(DB)], { type: 'application/json' })); toast('Backup baixado'); }
   else if (act === 'wipe') ask(dbMode === 'db' ? 'Apagar TODOS os dados do app? Isso apaga para todos que usam, não só para você.' : 'Apagar TODOS os dados deste aparelho?', 'Continuar', true).then(function (ok) { return ok && ask('Tem certeza? Faça um backup antes. Isso não pode ser desfeito.', 'Apagar tudo', true); }).then(function (ok) { if (!ok) return; var empsKeep = (DB.emps || []).slice(); DB = DEFAULT(); DB.emps = empsKeep.length ? empsKeep : EMPS_INICIAIS.map(function (x) { return { id: x[0], nome: x[1] }; }); persist().then(function () { toast('Dados apagados'); location.hash = '#/'; render(); }); });
   else if (act === 'demo') { loadDemo(); toast('Dados de exemplo carregados'); location.hash = '#/'; render(); }
@@ -2068,11 +2127,20 @@ function render() {
   var r = route();
   document.querySelectorAll('#nav a').forEach(function (a) { var n = a.getAttribute('data-r'); a.classList.toggle('on', n === r.name || (n === 'colabs' && r.name === 'colab') || (n === 'home' && (r.name === 'empresa' || r.name === 'empresas'))); });
   if (r.name !== 'importar' && imp && imp.step === 'pick') imp = null;
+  try {
   ({ home: vHome, colabs: vColabs, colab: function () { vColab(r.id); }, importar: vImportar, lancar: vLancar, mais: vMais, semana: function () { vSemana(r.id); }, semanal: vRelatorios, relatorios: vRelatoriosNovo, empresas: vHome, empresa: function () { vEmpresa(r.id); } }[r.name] || vHome)();
+  } catch (err) { telaErro(err); }
   if (r.name !== 'colab' && location.hash !== ultimaRota) window.scrollTo(0, 0);
   ultimaRota = location.hash;
 }
 var ultimaRota = null;
+function telaErro(err) {
+  try { console.error(err); } catch (e) {}
+  $('#app').innerHTML = '<div class="card empty" style="margin-top:16px"><b>Ops, esta tela teve um problema</b>Seus dados estão seguros. Toque abaixo para voltar ao início ou atualizar o app.<div style="font-size:11px;opacity:.6;margin-top:8px;word-break:break-all">' + esc(String(err && err.message || err)).slice(0, 160) + '</div><div style="display:flex;gap:8px;justify-content:center;margin-top:14px"><a class="btn" href="#/">Início</a><button class="btn pri" onclick="location.reload()">Atualizar</button></div></div>';
+}
+var ultErro = 0;
+window.addEventListener('error', function (e) { if (Date.now() - ultErro < 3000) return; ultErro = Date.now(); try { toast('Algo deu errado nesta ação. Seus dados estão seguros; tente de novo.'); } catch (x) {} });
+window.addEventListener('unhandledrejection', function (e) { var c = e && e.reason && e.reason.code; if (c) return; if (Date.now() - ultErro < 3000) return; ultErro = Date.now(); try { toast('Algo deu errado nesta ação. Tente de novo.'); } catch (x) {} });
 window.addEventListener('hashchange', function () { mclose(); render(); });
 
 function showLogin() {
@@ -2103,7 +2171,7 @@ function boot() {
       startDb(FB.RDB).then(function () {
         if (denied) { showDenied(); return; }
         $('#nav').style.display = '';
-        dbReady = true; lastSig = ''; applyServer(); render();
+        dbReady = true; lastSig = ''; applyServer(); filaReaplicar(); render(); setTimeout(copiaAutomatica, 8000);
         seedEmps(); seedColabs();
         var empty = !dbNote && !Object.keys(srv.colabs).length && !Object.keys(srv.lanc).length && !Object.keys(srv.pag).length;
         if (!empty) return;
@@ -2121,7 +2189,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 43;
+var APP_VERSAO = 44;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
