@@ -374,24 +374,25 @@ function empOpts(sel, primeira) { return (primeira ? '<option value="">' + esc(p
    Com período (ini): produção, plantas e pagos só do período; "a pagar" é a parte ainda não paga
    da produção do período (os pagamentos quitam primeiro a produção mais antiga). */
 function empResumo(emp, ini) {
-  var G = saldos(), m = {}, tot = { prod: 0, pagar: 0, qtd: 0, pago: 0, mes: 0 }, mes = today().slice(0, 7);
-  var get = function (cid) { return m[cid] || (m[cid] = { c: colabById(cid), prodAll: 0, pagoAll: 0, prod: 0, qtd: 0, pago: 0, nPag: 0, ultPag: '', por: {} }); };
+  var PL = pagoPorLanc(), m = {}, tot = { prod: 0, pagar: 0, qtd: 0, pago: 0, mes: 0 }, mes = today().slice(0, 7);
+  var get = function (cid) { return m[cid] || (m[cid] = { c: colabById(cid), prodAll: 0, pagoAll: 0, faltaAll: 0, faltaIni: 0, prod: 0, qtd: 0, pago: 0, nPag: 0, ultPag: '', por: {} }); };
   DB.lanc.forEach(function (l) {
     if ((l.emp || '') !== emp) return;
-    var x = get(l.c); x.prodAll += l.total; if (l.data.slice(0, 7) === mes) tot.mes += l.total;
+    var x = get(l.c), fl = Math.max(0, l.total - (PL[l.id] || 0)); x.prodAll += l.total; x.faltaAll += fl; if (l.data.slice(0, 7) === mes) tot.mes += l.total;
     if (ini && l.data < ini) return;
+    x.faltaIni += fl;
     x.prod += l.total; x.qtd += l.qtd;
     var f = x.por[l.serv || 'Sem função'] || (x.por[l.serv || 'Sem função'] = { qtd: 0, total: 0 }); f.qtd += l.qtd; f.total += l.total;
   });
   DB.pag.forEach(function (p) {
     if ((p.emp || '') !== emp) return;
-    var x = get(p.c); x.pagoAll += p.valor;
+    var x = get(p.c);
     if (ini && p.data < ini) return;
     x.pago += p.valor; x.nPag++; if (p.data > x.ultPag) x.ultPag = p.data;
   });
   var list = Object.keys(m).map(function (k) {
-    var x = m[k], g = G[k] ? Math.max(0, G[k].sal) : 0, pend = Math.min(Math.max(0, x.prodAll - x.pagoAll), g);
-    x.pagarAll = pend; x.pagar = ini ? Math.min(pend, x.prod) : pend;
+    var x = m[k];
+    x.pagarAll = x.faltaAll; x.pagoAll = x.prodAll - x.faltaAll; x.pagar = ini ? x.faltaIni : x.faltaAll;
     tot.prod += x.prod; tot.qtd += x.qtd; tot.pagar += x.pagar; tot.pago += x.pago; return x;
   }).filter(function (x) { return x.c; });
   list.sort(function (a, b) { return b.pagar - a.pagar || a.c.nome.localeCompare(b.c.nome, 'pt-BR'); });
@@ -2120,7 +2121,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 42;
+var APP_VERSAO = 43;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
