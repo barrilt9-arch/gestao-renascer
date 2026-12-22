@@ -1137,6 +1137,7 @@ function vImportar() {
   else if (imp.step === 'texto') drawTexto();
   else if (imp.step === 'grade') drawGrade();
   else if (imp.step === 'review') drawReview();
+  else if (imp.step === 'blocos') drawBlocos();
 }
 function readFile(file) {
   var rd = new FileReader();
@@ -1149,6 +1150,8 @@ function readFile(file) {
         wb = XLSX.read(text, { type: 'string', raw: true, cellDates: true });
       } else wb = XLSX.read(rd.result, { type: 'array', cellDates: true });
       imp = { step: 'config', file: file.name, wb: wb, sheet: wb.SheetNames[0], hdr: 1, map: {}, mode: 'unit', emp: lastEmp && empById(lastEmp) ? lastEmp : '', fixedServ: DB.servicos[0] || '', fixedDate: today(), res: {} };
+      var achou = null; wb.SheetNames.some(function (sn) { var rs = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '', blankrows: true }); var bb = acharBlocos(rs); if (bb.length) { achou = bb; return true; } return false; });
+      if (achou) { iniciarBlocos(achou, file.name, wb); return; }
       loadRows(); guessMap(); drawConfig();
     } catch (err) { toast('Arquivo inválido: ' + err.message); }
   };
@@ -1260,7 +1263,8 @@ function drawReview() {
   var soma = function (ks) { return ks.reduce(function (a, k) { return a + byKey[k].total; }, 0); }, linhas = function (ks) { return ks.reduce(function (a, k) { return a + byKey[k].n; }, 0); };
   var entra = order.filter(function (k) { var r = imp.res[k]; return r && r !== 'skip'; }), pendK = duv.filter(function (k) { return !imp.res[k]; }), recK = duv.filter(function (k) { return imp.res[k] === 'skip'; });
   var totalGeral = b.items.reduce(function (s, x) { return s + x.total; }, 0), dupLote = DB.lotes.filter(function (l) { return l.hash === b.hash; })[0];
-  var h = '<div class="note ok">Empresa: <b>' + esc(empNome(imp.emp)) + '</b> · ' + esc(imp.file) + '</div>';
+  var empsR = {}; b.items.forEach(function (it) { empsR[it.emp || imp.emp] = 1; });
+  var h = '<div class="note ok">Empresa: <b>' + esc(Object.keys(empsR).map(empNome).join(', ') || empNome(imp.emp)) + '</b> · ' + esc(imp.file) + '</div>';
   h += '<div class="grid"><div class="stat big"><small>Vai entrar agora</small><b>' + brl(soma(entra)) + '</b></div><div class="stat"><small>Reconhecidos</small><b>' + ok.length + '</b></div><div class="stat"><small>Para analisar</small><b>' + duv.length + '</b></div></div>';
   if (dupLote) h += '<div class="note warn"><b>Atenção:</b> esta planilha é igual a uma importada em ' + fmtD(dupLote.em.slice(0, 10)) + ' (' + esc(dupLote.arquivo) + '). Importar de novo vai somar tudo duas vezes.<label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:inherit;margin:10px 0 0"><input type="checkbox" id="dup" style="width:auto"' + (imp.dupOk ? ' checked' : '') + '> Importar mesmo assim</label></div>';
   if (duv.length) {
@@ -1305,14 +1309,127 @@ function confirmImport() {
   b.items.forEach(function (it) {
     var k = norm(it.nome), r = imp.res[k];
     if (r === 'skip') { nR++; return; }
-    if (ids[k]) { DB.lanc.push(mkLanc(ids[k], it.serv, it.data, it.qtd, it.vu, loteId, imp.emp)); nOk++; tOk += it.total; return; }
-    DB.pend.push({ id: uid(), nome: it.nome, emp: imp.emp, serv: it.serv, data: it.data, qtd: it.qtd, vu: it.vu, total: it.total, lote: loteId, arquivo: imp.file, em: agora }); nP++;
+    if (ids[k]) { DB.lanc.push(mkLanc(ids[k], it.serv, it.data, it.qtd, it.vu, loteId, it.emp || imp.emp)); nOk++; tOk += it.total; return; }
+    DB.pend.push({ id: uid(), nome: it.nome, emp: it.emp || imp.emp, serv: it.serv, data: it.data, qtd: it.qtd, vu: it.vu, total: it.total, lote: loteId, arquivo: imp.file, em: agora }); nP++;
   });
   DB.lotes.push({ id: loteId, arquivo: imp.file, em: agora, n: nOk, total: tOk, hash: b.hash, emp: imp.emp, pend: nP });
   if (imp.wb) DB.maps[hash(headers().map(norm).join('|'))] = { map: imp.map, mode: imp.mode };
   save(); imp = null;
   toast('Importado: ' + nOk + ' linhas · ' + brl(tOk) + (nP ? ' · ' + nP + ' pendente(s)' : '') + (novos ? ' · ' + novos + ' novo(s)' : ''));
   if (nP) { location.hash = '#/importar'; render(); } else location.hash = '#/';
+}
+
+/* ---------- Planilha semanal em blocos ("PODA EBFT 14,15,16,17/12 - R$2,50" | SEGUNDA | TERÇA | …) ---------- */
+var DIAS_SEM = { segunda: 1, seg: 1, terca: 2, ter: 2, quarta: 3, qua: 3, quinta: 4, qui: 4, sexta: 5, sex: 5, sabado: 6, sab: 6, domingo: 0, dom: 0 };
+var NOME_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+function diaSemCol(v) { var n = norm(String(v == null ? '' : v)).replace(/[^a-z]/g, '').replace(/feira$/, ''); return Object.prototype.hasOwnProperty.call(DIAS_SEM, n) ? DIAS_SEM[n] : -1; }
+function empDoTexto(t) {
+  var nl = norm(t).replace(/[^a-z0-9]/g, ''), best = null; if (nl.length < 2) return null;
+  empsOrd().forEach(function (e) { var ne = norm(e.nome).replace(/[^a-z0-9]/g, ''); if (ne.length >= 2 && (nl.indexOf(ne) >= 0 || (nl.length >= 3 && ne.indexOf(nl) === 0))) { if (!best || ne.length > norm(best.nome).replace(/[^a-z0-9]/g, '').length) best = e; } });
+  return best;
+}
+function lerCabBloco(txt) {
+  var t = String(txt == null ? '' : txt).replace(/\s+/g, ' ').trim(), w = t.split(' '), serv = servFix(w[0] || '');
+  if (!serv || t.length < 6) return null;
+  var r = t.match(/R\$\s*([\d.,]+)/i), vu = r ? parseNum(r[1].replace(/[.,]$/, '')) : NaN;
+  var md = t.match(/((?:\d{1,2}\s*(?:,|\be\b|;)\s*)*\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?/), datas = [], iniD = t.length;
+  if (md) {
+    iniD = md.index;
+    var mm = parseInt(md[2], 10), hj = today(), y = md[3] ? (md[3].length === 2 ? 2000 + parseInt(md[3], 10) : parseInt(md[3], 10)) : parseInt(hj.slice(0, 4), 10);
+    if (!md[3] && mm - parseInt(hj.slice(5, 7), 10) > 6) y--;
+    if (mm >= 1 && mm <= 12) md[1].split(/\s*(?:,|\be\b|;)\s*/).forEach(function (d) { var dd = parseInt(d, 10); if (dd >= 1 && dd <= 31) datas.push(y + '-' + p2(mm) + '-' + p2(dd)); });
+  }
+  var empTxt = t.slice(w[0].length, Math.min(iniD, r ? r.index : t.length)).replace(/[-–—|:]+/g, ' ').replace(/\s+/g, ' ').trim(), e = empDoTexto(empTxt);
+  return { serv: serv, empTxt: empTxt, emp: e ? e.id : '', datas: datas, vu: isNaN(vu) ? '' : vu };
+}
+function txtCel(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
+function acharBlocos(rows) {
+  var blocos = [];
+  var cabDe = function (r) {
+    for (var c = 0; c < r.length; c++) if (txtCel(r[c])) break;
+    if (c >= r.length) return null;
+    var cab = lerCabBloco(r[c]); if (!cab) return null;
+    var cols = [];
+    for (var k = c + 1; k < r.length; k++) { var d = diaSemCol(r[k]); if (d >= 0) cols.push({ c: k, dow: d, rot: txtCel(r[k]) }); }
+    return cols.length ? { c0: c, cab: cab, cols: cols } : null;
+  };
+  for (var i = 0; i < rows.length; i++) {
+    var H = cabDe(rows[i] || []); if (!H) continue;
+    var cab = H.cab;
+    H.cols.forEach(function (k) {
+      var hit = cab.datas.filter(function (dt) { return new Date(dt + 'T12:00:00').getDay() === k.dow; })[0];
+      if (!hit && cab.datas.length) hit = addD(segDe(cab.datas[0]), (k.dow + 6) % 7);
+      k.data = hit || '';
+    });
+    var b = { lin: i + 1, titulo: txtCel(rows[i][H.c0]), serv: cab.serv, emp: cab.emp, empTxt: cab.empTxt, vu: cab.vu, cols: H.cols, linhas: [], somaPlan: null };
+    var j;
+    for (j = i + 1; j < rows.length; j++) {
+      var rr = rows[j] || [];
+      if (cabDe(rr)) break;
+      var nome = txtCel(rr[H.c0]).replace(/[*_]+/g, '').trim();
+      var vals = H.cols.map(function (k) { var v = rr[k.c]; if (typeof v === 'string' && /^\s*[-–—x]?\s*$/i.test(v)) return 0; var n = parseNum(v); return isNaN(n) || n < 0 ? 0 : n; });
+      var temNum = vals.some(function (v) { return v > 0; });
+      if (!nome) { if (temNum && !b.somaPlan) b.somaPlan = vals; continue; }
+      if (/^(total|subtotal|soma)\b/.test(norm(nome))) { if (temNum && !b.somaPlan) b.somaPlan = vals; continue; }
+      if (!/[a-zA-ZÀ-ÿ]{2}/.test(nome)) continue;
+      b.linhas.push({ nome: nome.toUpperCase(), vals: vals, ln: j + 1 });
+    }
+    if (b.linhas.length) blocos.push(b);
+    i = j - 1;
+  }
+  return blocos;
+}
+function somaBloco(b) {
+  var col = b.cols.map(function () { return 0; }), q = 0;
+  b.linhas.forEach(function (l) { l.vals.forEach(function (v, i) { col[i] += v; q += v; }); });
+  var vu = parseNum(b.vu);
+  return { col: col, qtd: q, total: isNaN(vu) ? 0 : Math.round(q * vu * 100), pessoas: b.linhas.filter(function (l) { return l.vals.some(function (v) { return v > 0; }); }).length };
+}
+function blocoOk(b) { return !!(b.emp && servFix(b.serv) && parseNum(b.vu) > 0 && b.cols.every(function (k) { return !!k.data; })); }
+function iniciarBlocos(blocos, arquivo, wb) {
+  imp = { step: 'blocos', fonte: 'blocos', file: arquivo, blocos: blocos, emp: '', res: {} }; void wb;
+  render(); window.scrollTo(0, 0);
+}
+function drawBlocos() {
+  var bl = imp.blocos, tot = 0, tq = 0, okTodos = bl.every(blocoOk);
+  bl.forEach(function (b) { var s = somaBloco(b); tot += s.total; tq += s.qtd; });
+  var h = '<div class="note ok"><b>Planilha semanal reconhecida</b> · ' + esc(imp.file) + '<br>' + bl.length + (bl.length > 1 ? ' blocos' : ' bloco') + ' · ' + fmtQ(tq) + ' plantas · ' + brl(tot) + '</div>';
+  h += '<div class="hint" style="margin:0 4px 10px">Confira cada bloco. A função, a empresa, as datas e o valor por planta vieram do título de cada bloco. Se algo estiver errado, corrija aqui antes de continuar.</div>';
+  bl.forEach(function (b, bi) {
+    var s = somaBloco(b), ok = blocoOk(b);
+    h += '<div class="card" style="padding:14px 16px' + (ok ? '' : ';border-color:var(--red)') + '"><div style="font-size:12px;color:var(--muted);font-weight:700">Linha ' + b.lin + '</div><b style="font-size:15px">' + esc(b.titulo) + '</b>';
+    h += '<div style="display:flex;gap:8px"><div style="flex:1"><label>Função</label><select data-bl="' + bi + '" data-campo="serv">' + SERVS.map(function (x) { return '<option' + (x === b.serv ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></div>' +
+      '<div style="flex:1"><label>R$ por planta</label><input data-bl="' + bi + '" data-campo="vu" inputmode="decimal" value="' + esc(b.vu === '' ? '' : String(b.vu).replace('.', ',')) + '"></div></div>';
+    h += '<label>Empresa' + (b.emp ? '' : ' <span style="color:var(--red)">· não reconheci “' + esc(b.empTxt || '?') + '”</span>') + '</label><select data-bl="' + bi + '" data-campo="emp">' + (b.emp ? '' : '<option value="">Escolha a empresa…</option>') + empOpts(b.emp) + '</select>';
+    h += '<label>Dias</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">' + b.cols.map(function (k, ci) {
+      var conf = b.somaPlan && b.somaPlan[ci] ? Math.abs(b.somaPlan[ci] - s.col[ci]) < 0.01 : null;
+      return '<div style="border:1px solid var(--line);border-radius:12px;padding:6px 8px"><div style="font-size:11.5px;font-weight:800;text-transform:uppercase;color:var(--muted)">' + esc(k.rot) + ' · ' + fmtQ(s.col[ci]) + ' pl.' + (conf === true ? ' <span style="color:#3b82f6">✓</span>' : conf === false ? ' <span style="color:var(--red)">≠ ' + fmtQ(b.somaPlan[ci]) + '</span>' : '') + '</div><input type="date" data-bl="' + bi + '" data-campo="data" data-ci="' + ci + '" value="' + esc(k.data) + '" style="padding:6px 8px;font-size:14px;margin-top:3px"></div>';
+    }).join('') + '</div>';
+    var difs = b.somaPlan ? b.cols.filter(function (k, ci) { return b.somaPlan[ci] && Math.abs(b.somaPlan[ci] - s.col[ci]) >= 0.01; }).length : 0;
+    h += '<div style="margin-top:10px;font-size:14px"><b>' + s.pessoas + '</b> colaboradores · <b>' + fmtQ(s.qtd) + '</b> plantas · <b class="pos">' + brl(s.total) + '</b></div>';
+    if (b.somaPlan) h += difs ? '<div class="note warn" style="margin:8px 0 0">A soma de ' + difs + (difs > 1 ? ' dias não bate' : ' dia não bate') + ' com a linha de total da planilha. Confira os números.</div>' : '<div class="hint" style="margin:6px 0 0;color:#3b82f6">✓ As somas batem com a linha de total da planilha.</div>';
+    if (!ok) h += '<div class="note err" style="margin:8px 0 0">' + (!b.emp ? 'Escolha a empresa. ' : '') + (!(parseNum(b.vu) > 0) ? 'Informe o valor por planta. ' : '') + (b.cols.some(function (k) { return !k.data; }) ? 'Preencha a data de cada dia.' : '') + '</div>';
+    h += '</div>';
+  });
+  h += '<div class="actions"><button class="btn" data-act="imp-reset">Trocar arquivo</button><button class="btn pri" data-act="blocos-ok"' + (okTodos ? '' : ' disabled') + '>Continuar</button></div>';
+  $('#app').innerHTML = h;
+  document.querySelectorAll('[data-bl]').forEach(function (el) {
+    el.addEventListener('change', function () {
+      var b = imp.blocos[+el.getAttribute('data-bl')], f = el.getAttribute('data-campo');
+      if (f === 'data') b.cols[+el.getAttribute('data-ci')].data = el.value;
+      else if (f === 'vu') b.vu = parseNum(el.value) > 0 ? parseNum(el.value) : '';
+      else b[f] = el.value;
+      var y = window.scrollY; drawBlocos(); window.scrollTo(0, y);
+    });
+  });
+}
+function itensDosBlocos() {
+  var items = [];
+  imp.blocos.forEach(function (b) {
+    var vu = parseNum(b.vu), serv = servFix(b.serv);
+    b.linhas.forEach(function (l) { l.vals.forEach(function (q, ci) { if (q > 0) items.push({ nome: l.nome, serv: serv, data: b.cols[ci].data, qtd: q, vu: Math.round(vu * 10000) / 10000, total: Math.round(q * vu * 100), emp: b.emp }); }); });
+  });
+  return items;
 }
 
 /* ---------- Importar por imagem ou texto ---------- */
@@ -1469,6 +1586,8 @@ function parseTexto(txt, vuPad, servPad, dataPad) {
 }
 function lerLinhasTexto() {
   lerParams(); var t = $('#t-txt'); imp.texto = t ? t.value : imp.texto;
+  var bT = acharBlocos(String(imp.texto || '').split(/\r?\n/).map(function (l) { return l.split('\t'); }));
+  if (bT.length) { iniciarBlocos(bT, imp.file || 'Texto colado'); return; }
   var mt = metaTexto(imp.texto); if (!imp.emp && mt.emp) imp.emp = mt.emp;
   if (!imp.emp) { toast('Escolha a empresa'); return; }
   imp.rows = parseTexto(imp.texto, imp.pVu, imp.pServ, imp.pData);
@@ -1776,7 +1895,8 @@ document.addEventListener('click', function (e) {
   else if (act === 'fech-undo') fechUndo(id);
   else if (act === 'imp-reset') { imp = null; render(); }
   else if (act === 'imp-continue') { imp.built = buildItems(); imp.built.hash = hash(imp.built.items.map(function (i) { return [norm(i.nome), i.serv, i.data, i.qtd, i.vu].join('~'); }).join('|')); imp.res = {}; imp.step = 'review'; render(); window.scrollTo(0, 0); }
-  else if (act === 'imp-back') { imp.step = imp.fonte === 'texto' ? 'grade' : 'config'; render(); }
+  else if (act === 'imp-back') { imp.step = imp.fonte === 'texto' ? 'grade' : imp.fonte === 'blocos' ? 'blocos' : 'config'; render(); }
+  else if (act === 'blocos-ok') { var itB = itensDosBlocos(); imp.emp = imp.blocos[0].emp; imp.built = { items: itB, erros: [] }; imp.built.hash = hash(itB.map(function (i) { return [norm(i.nome), i.serv, i.data, i.qtd, i.vu, i.emp].join('~'); }).join('|')); imp.res = {}; imp.step = 'review'; render(); window.scrollTo(0, 0); }
   else if (act === 'imp-colar') { imp = novoImpTexto('Texto colado'); render(); }
   else if (act === 'txt-ler') lerLinhasTexto();
   else if (act === 'txt-voltar') { imp.step = 'texto'; render(); }
@@ -2000,7 +2120,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 41;
+var APP_VERSAO = 42;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
