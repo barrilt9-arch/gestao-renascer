@@ -91,6 +91,16 @@
   #modal[hidden]{display:none}
   #offbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 62px);z-index:60;background:#7c2d12;color:#fff;font-size:12.5px;font-weight:700;line-height:1.35;padding:9px 12px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
   #offbar[hidden]{display:none}
+  .bltab{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+  .bltab summary{font-weight:800;font-size:13.5px;cursor:pointer;color:var(--g)}
+  .bltab table{border-collapse:collapse;width:100%;margin-top:8px;font-size:12.5px}
+  .bltab th,.bltab td{border-bottom:1px solid var(--line);padding:4px 3px;text-align:center;white-space:nowrap}
+  .bltab th small,.bltab td small{display:block;font-size:10px;color:var(--muted);font-weight:700}
+  .bltab td:first-child,.bltab th:first-child{text-align:left;white-space:normal;min-width:120px;font-weight:700}
+  .bltab input{width:58px;padding:5px 4px;font-size:14px;text-align:center;margin:0}
+  .bltab input.fx{background:#fef3c7;border-color:#f59e0b;color:#92400e}
+  .bltab .ruim{color:var(--red);font-weight:800}
+  .bltab .ruim small{color:var(--red)}
   .perrep{display:flex;flex-wrap:wrap;gap:6px}
   .perrep button{flex:1 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 12px;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
   .perrep button.on{background:var(--g);border-color:var(--g);color:#fff}
@@ -1401,6 +1411,8 @@ function acharBlocos(rows) {
     var H = cabDe(rows[i] || []); if (!H) continue;
     var cab = H.cab;
     H.cols.forEach(function (k) {
+      var dc = k.rot.match(/(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?/);
+      if (dc) { var ddc = parseInt(dc[1], 10), mmc = parseInt(dc[2], 10), yc = dc[3] ? (dc[3].length === 2 ? 2000 + parseInt(dc[3], 10) : parseInt(dc[3], 10)) : parseInt((cab.datas[0] || today()).slice(0, 4), 10); if (!dc[3] && !cab.datas.length && mmc - parseInt(today().slice(5, 7), 10) > 6) yc--; if (ddc >= 1 && ddc <= 31 && mmc >= 1 && mmc <= 12) { var dtc = yc + '-' + p2(mmc) + '-' + p2(ddc); if (new Date(dtc + 'T12:00:00').getDay() === k.dow) { k.data = dtc; return; } } }
       var hit = cab.datas.filter(function (dt) { return new Date(dt + 'T12:00:00').getDay() === k.dow; })[0];
       if (!hit && cab.datas.length) hit = addD(segDe(cab.datas[0]), (k.dow + 6) % 7);
       k.data = hit || '';
@@ -1415,8 +1427,8 @@ function acharBlocos(rows) {
       var temNum = vals.some(function (v) { return v > 0; });
       if (!nome) { if (temNum && !b.somaPlan) b.somaPlan = vals; continue; }
       if (/^(total|subtotal|soma)\b/.test(norm(nome))) { if (temNum && !b.somaPlan) b.somaPlan = vals; continue; }
-      if (!/[a-zA-ZÀ-ÿ]{2}/.test(nome)) continue;
-      b.linhas.push({ nome: nome.toUpperCase(), vals: vals, ln: j + 1 });
+      if (!/[a-zA-ZÀ-ÿ]{2}/.test(nome)) { if (temNum && !b.somaPlan) b.somaPlan = vals; continue; }
+      b.linhas.push({ nome: nome.toUpperCase(), vals: vals, ln: j + 1, fix: {} });
     }
     if (b.linhas.length) blocos.push(b);
     i = j - 1;
@@ -1437,7 +1449,7 @@ function iniciarBlocos(blocos, arquivo, wb) {
 function drawBlocos() {
   var bl = imp.blocos, tot = 0, tq = 0, okTodos = bl.every(blocoOk);
   bl.forEach(function (b) { var s = somaBloco(b); tot += s.total; tq += s.qtd; });
-  var h = '<div class="note ok"><b>Planilha semanal reconhecida</b> · ' + esc(imp.file) + '<br>' + bl.length + (bl.length > 1 ? ' blocos' : ' bloco') + ' · ' + fmtQ(tq) + ' plantas · ' + brl(tot) + '</div>';
+  var h = (imp.img ? '<div class="card" style="text-align:center;padding:10px"><img src="' + esc(imp.img) + '" alt="" style="max-width:100%;max-height:30vh;border-radius:12px"></div>' : '') + '<div class="note ok"><b>Planilha semanal reconhecida</b> · ' + esc(imp.file) + '<br>' + bl.length + (bl.length > 1 ? ' blocos' : ' bloco') + ' · ' + fmtQ(tq) + ' plantas · ' + brl(tot) + '</div>';
   h += '<div class="hint" style="margin:0 4px 10px">Confira cada bloco. A função, a empresa, as datas e o valor por planta vieram do título de cada bloco. Se algo estiver errado, corrija aqui antes de continuar.</div>';
   bl.forEach(function (b, bi) {
     var s = somaBloco(b), ok = blocoOk(b);
@@ -1450,6 +1462,11 @@ function drawBlocos() {
       return '<div style="border:1px solid var(--line);border-radius:12px;padding:6px 8px"><div style="font-size:11.5px;font-weight:800;text-transform:uppercase;color:var(--muted)">' + esc(k.rot) + ' · ' + fmtQ(s.col[ci]) + ' pl.' + (conf === true ? ' <span style="color:#3b82f6">✓</span>' : conf === false ? ' <span style="color:var(--red)">≠ ' + fmtQ(b.somaPlan[ci]) + '</span>' : '') + '</div><input type="date" data-bl="' + bi + '" data-campo="data" data-ci="' + ci + '" value="' + esc(k.data) + '" style="padding:6px 8px;font-size:14px;margin-top:3px"></div>';
     }).join('') + '</div>';
     var difs = b.somaPlan ? b.cols.filter(function (k, ci) { return b.somaPlan[ci] && Math.abs(b.somaPlan[ci] - s.col[ci]) >= 0.01; }).length : 0;
+    var nFix = b.linhas.reduce(function (a, l) { return a + Object.keys(l.fix || {}).length; }, 0);
+    h += '<details class="bltab"' + (difs || imp.abertos && imp.abertos[bi] ? ' open' : '') + ' data-bi="' + bi + '"><summary>Ver / corrigir as plantas de cada um' + (nFix ? ' · ' + nFix + (nFix > 1 ? ' números corrigidos' : ' número corrigido') + ' pela soma' : '') + '</summary><div style="overflow-x:auto"><table><thead><tr><th>Colaborador</th>' +
+      b.cols.map(function (k, ci) { var ruim = b.somaPlan && b.somaPlan[ci] && Math.abs(b.somaPlan[ci] - s.col[ci]) >= 0.01; return '<th' + (ruim ? ' class="ruim"' : '') + '>' + esc(k.rot.split(' ')[0].slice(0, 3)) + (k.data ? '<small>' + fmtDs(k.data) + '</small>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      b.linhas.map(function (l, li) { return '<tr><td>' + esc(l.nome) + '</td>' + l.vals.map(function (v, ci) { var fx = l.fix && l.fix[ci]; return '<td><input inputmode="decimal" data-bl="' + bi + '" data-campo="qtd" data-li="' + li + '" data-ci="' + ci + '" value="' + (v ? String(v).replace('.', ',') : '') + '" placeholder="-"' + (fx ? ' class="fx" title="Número ' + fx + ' pela soma da linha de total"' : '') + '></td>'; }).join('') + '</tr>'; }).join('') +
+      '</tbody>' + (b.somaPlan ? '<tfoot><tr><td>Soma lida / total da planilha</td>' + b.cols.map(function (k, ci) { var ruim = b.somaPlan[ci] && Math.abs(b.somaPlan[ci] - s.col[ci]) >= 0.01; return '<td' + (ruim ? ' class="ruim"' : '') + '>' + fmtQ(s.col[ci]) + (b.somaPlan[ci] ? '<small>' + fmtQ(b.somaPlan[ci]) + '</small>' : '') + '</td>'; }).join('') + '</tr></tfoot>' : '') + '</table></div><div class="hint" style="margin:6px 0 0">Vazio ou “-” = faltou. Números em amarelo foram ajustados pelo app para bater com a linha de total.</div></details>';
     h += '<div style="margin-top:10px;font-size:14px"><b>' + s.pessoas + '</b> colaboradores · <b>' + fmtQ(s.qtd) + '</b> plantas · <b class="pos">' + brl(s.total) + '</b></div>';
     if (b.somaPlan) h += difs ? '<div class="note warn" style="margin:8px 0 0">A soma de ' + difs + (difs > 1 ? ' dias não bate' : ' dia não bate') + ' com a linha de total da planilha. Confira os números.</div>' : '<div class="hint" style="margin:6px 0 0;color:#3b82f6">✓ As somas batem com a linha de total da planilha.</div>';
     if (!ok) h += '<div class="note err" style="margin:8px 0 0">' + (!b.emp ? 'Escolha a empresa. ' : '') + (!(parseNum(b.vu) > 0) ? 'Informe o valor por planta. ' : '') + (b.cols.some(function (k) { return !k.data; }) ? 'Preencha a data de cada dia.' : '') + '</div>';
@@ -1461,6 +1478,7 @@ function drawBlocos() {
     el.addEventListener('change', function () {
       var b = imp.blocos[+el.getAttribute('data-bl')], f = el.getAttribute('data-campo');
       if (f === 'data') b.cols[+el.getAttribute('data-ci')].data = el.value;
+      else if (f === 'qtd') { var lq = b.linhas[+el.getAttribute('data-li')], vq = parseNum(el.value); lq.vals[+el.getAttribute('data-ci')] = vq > 0 ? vq : 0; if (lq.fix) delete lq.fix[+el.getAttribute('data-ci')]; imp.abertos = imp.abertos || {}; imp.abertos[+el.getAttribute('data-bl')] = 1; }
       else if (f === 'vu') b.vu = parseNum(el.value) > 0 ? parseNum(el.value) : '';
       else b[f] = el.value;
       var y = window.scrollY; drawBlocos(); window.scrollTo(0, y);
@@ -1507,6 +1525,128 @@ function acharGrade(img) {
   }
   return cells.length >= 2 ? { canvas: c, cells: cells } : null;
 }
+/* ---------- Foto/print de planilha semanal em blocos ---------- */
+function acharGradeB(img) {
+  var W = img.naturalWidth, H = img.naturalHeight; if (!W || !H || W * H > 8e6) return null;
+  var c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  var d = g.getImageData(0, 0, W, H).data, dk = new Uint8Array(W * H), x, y, i, j;
+  for (i = 0, j = 0; i < d.length; i += 4, j++) dk[j] = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) < 140 ? 1 : 0;
+  var grp = function (arr) { var r = []; arr.forEach(function (v) { if (r.length && v - r[r.length - 1][1] <= 2) r[r.length - 1][1] = v; else r.push([v, v]); }); return r; };
+  var hs = [];
+  for (y = 0; y < H; y++) { var run = 0, mx = 0; for (x = 0; x < W; x++) { if (dk[y * W + x]) { run++; if (run > mx) mx = run; } else run = 0; } if (mx > W * 0.3) hs.push(y); }
+  var hl = grp(hs);
+  if (!hl.length || hl[0][0] > 8) hl.unshift([-1, -1]); if (hl[hl.length - 1][1] < H - 8) hl.push([H, H]);
+  if (hl.length < 3) return null;
+  var cells = [];
+  for (i = 0; i < hl.length - 1; i++) {
+    var y0 = hl[i][1] + 1, y1 = hl[i + 1][0] - 1; if (y1 - y0 < 6) continue;
+    var bh = y1 - y0 + 1, cand = [];
+    for (x = 0; x < W; x++) {
+      var s = 0; for (y = y0; y <= y1; y++) s += dk[y * W + x];
+      if (s >= bh * 0.7 && (dk[y0 * W + x] || dk[(y0 + 1) * W + x] || dk[y1 * W + x] || dk[(y1 - 1) * W + x])) cand.push(x);
+    }
+    var vl = grp(cand);
+    if (!vl.length || vl[0][0] > 8) vl.unshift([-1, -1]); if (vl[vl.length - 1][1] < W - 8) vl.push([W, W]);
+    var lin = []; for (j = 0; j < vl.length - 1; j++) { var x0 = vl[j][1] + 1, x1 = vl[j + 1][0] - 1; if (x1 - x0 < 6) continue; lin.push([x0, y0, x1 - x0 + 1, bh]); }
+    if (lin.length) cells.push(lin);
+  }
+  return cells.length >= 2 ? { canvas: c, cells: cells } : null;
+}
+function recorteJusto(src, r, alvo, th) {
+  var g = src.getContext('2d'), w = r[2], h = r[3]; if (w < 2 || h < 2) return null;
+  var d = g.getImageData(r[0], r[1], w, h).data, mnx = w, mxx = -1, mny = h, mxy = -1, x, y, i;
+  for (y = 0; y < h; y++) for (x = 0; x < w; x++) { i = (y * w + x) * 4; if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 170) { if (x < mnx) mnx = x; if (x > mxx) mxx = x; if (y < mny) mny = y; if (y > mxy) mxy = y; } }
+  if (mxx < 0) return null;
+  var bw = mxx - mnx + 1, bh = mxy - mny + 1; if (bh <= 3 && bw >= 3) return '-';
+  var sx = Math.max(0, mnx - 1), sy = Math.max(0, mny - 1), sw = Math.min(w - sx, bw + 3), sh = Math.min(h - sy, bh + 3);
+  var k = Math.max(1.5, Math.min(8, alvo / bh)), pad = 24, c = document.createElement('canvas');
+  c.width = Math.round(sw * k) + pad * 2; c.height = Math.round(sh * k) + pad * 2;
+  var cg = c.getContext('2d'); cg.fillStyle = '#fff'; cg.fillRect(0, 0, c.width, c.height); cg.imageSmoothingEnabled = true; cg.imageSmoothingQuality = 'high';
+  cg.drawImage(src, r[0] + sx, r[1] + sy, sw, sh, pad, pad, Math.round(sw * k), Math.round(sh * k));
+  if (th) { var id = cg.getImageData(0, 0, c.width, c.height), p = id.data; for (i = 0; i < p.length; i += 4) { var v = (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) > th ? 255 : 0; p[i] = p[i + 1] = p[i + 2] = v; } cg.putImageData(id, 0, 0); }
+  return c;
+}
+function lerCel(worker, src, box, alvo, th) {
+  var c = recorteJusto(src, box, alvo, th);
+  if (c === null) return Promise.resolve('');
+  if (c === '-') return Promise.resolve('-');
+  return worker.recognize(c).then(function (r) { return String(r && r.data && r.data.text || '').replace(/\s+/g, ' ').trim(); });
+}
+function numOcr(t, linhaComNome) {
+  t = String(t || '').replace(/[^0-9,.\-]/g, '');
+  if (!/\d/.test(t)) return t.indexOf('-') >= 0 ? '-' : '';
+  t = t.replace(/-/g, '').replace(/^[.,]+|[.,]+$/g, '');
+  var v = parseNum(t); if (isNaN(v)) return '';
+  if (linhaComNome && v >= 400 && v % 1 === 0 && /[05]$/.test(String(v))) v = v / 10; // vírgula que sumiu (127,5 lido como 1275)
+  return String(v).replace('.', ',');
+}
+var TROCA_DIG = { '6': '8', '8': '63', '3': '8', '1': '7', '7': '1', '5': '6', '0': '8', '9': '8' };
+function candidatosNum(v) {
+  var s = String(v), out = [];
+  for (var i = 0; i < s.length; i++) (TROCA_DIG[s[i]] || '').split('').forEach(function (r) { var n = parseFloat(s.slice(0, i) + r + s.slice(i + 1)); if (!isNaN(n)) out.push(n); });
+  if (v % 1 === 0 && v >= 100 && /5$/.test(s)) out.push(v / 10);
+  return out;
+}
+function conferirBlocosImg(bl, G, wEng, wPor, vivo) {
+  var cadeia = Promise.resolve();
+  bl.forEach(function (b) {
+    if (!b.somaPlan) return;
+    b.cols.forEach(function (k, ci) {
+      cadeia = cadeia.then(function () {
+        if (!vivo()) return;
+        var alvo = b.somaPlan[ci], soma = function () { return b.linhas.reduce(function (a, l) { return a + l.vals[ci]; }, 0); };
+        if (!alvo || Math.abs(soma() - alvo) < 0.01) return;
+        imp.msg = 'Conferindo a coluna ' + k.rot + '…'; drawOcr();
+        var c2 = Promise.resolve();
+        b.linhas.forEach(function (l) {
+          var lin = G.cells[l.ln - 1], box = lin && lin[k.c]; if (!box) return;
+          c2 = c2.then(function () {
+            var a = l.vals[ci], vb, vc;
+            return wEng.setParameters({ tessedit_char_whitelist: '0123456789,.-' }).then(function () { return lerCel(wEng, G.canvas, box, 48, 0); }).then(function (t) { vb = parseNum(numOcr(t, true)) || 0; return lerCel(wPor, G.canvas, box, 48, 180); }).then(function (t) {
+              vc = parseNum(numOcr(t, true)) || 0;
+              var v = (a === vb || a === vc) ? a : (vb === vc ? vb : a);
+              if (v !== a) { l.vals[ci] = v; (l.fix || (l.fix = {}))[ci] = 'conferido'; }
+            });
+          });
+        });
+        return c2.then(function () {
+          var dif = soma() - alvo; if (Math.abs(dif) < 0.01) return;
+          var achou = [];
+          b.linhas.forEach(function (l, li) { var v = l.vals[ci]; if (v > 0) candidatosNum(v).forEach(function (cv) { if (Math.abs((v - cv) - dif) < 0.01) achou.push([li, cv]); }); });
+          if (achou.length === 1) { var l = b.linhas[achou[0][0]]; l.vals[ci] = achou[0][1]; (l.fix || (l.fix = {}))[ci] = 'corrigido'; }
+        });
+      });
+    });
+  });
+  return cadeia;
+}
+function tentarBlocosImg(img, wPor, vivo) {
+  var G = acharGradeB(img); if (!G) return Promise.resolve(null);
+  var src = G.canvas, g = G.cells, nomes = [], heads = [], wEng = null;
+  imp.msg = 'Procurando a tabela…'; imp.prog = 5; drawOcr();
+  var p = wPor.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
+  g.forEach(function (lin, i) { p = p.then(function () { if (!vivo()) return; return lerCel(wPor, src, lin[0], 48, 180).then(function (t) { nomes[i] = t; heads[i] = /^\s*(poda|amarr|desbr|disbr)/i.test(t); }); }); });
+  return p.then(function () {
+    if (!vivo() || !heads.some(Boolean)) return null;
+    var grade = g.map(function (lin, i) { var a = [nomes[i] || '']; for (var j = 1; j < lin.length; j++) a.push(''); return a; }), q = Promise.resolve();
+    g.forEach(function (lin, i) { if (!heads[i]) return; for (var j = 1; j < lin.length; j++) (function (j) { q = q.then(function () { return lerCel(wPor, src, lin[j], 48, 180).then(function (t) { grade[i][j] = t; }); }); })(j); });
+    return q.then(function () { imp.msg = 'Preparando a leitura dos números…'; drawOcr(); return window.Tesseract.createWorker('eng', 1); }).then(function (w) {
+      wEng = w; return w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789,.-' });
+    }).then(function () {
+      var tot = 0, feitas = 0, r = Promise.resolve();
+      g.forEach(function (lin, i) { if (!heads[i]) tot += lin.length - 1; });
+      g.forEach(function (lin, i) {
+        if (heads[i]) return; var temNome = /[A-Za-zÀ-ÿ]{2}/.test(nomes[i] || '');
+        for (var j = 1; j < lin.length; j++) (function (j) { r = r.then(function () { if (!vivo()) return; return lerCel(wEng, src, lin[j], 48, 180).then(function (t) { grade[i][j] = numOcr(t, temNome); feitas++; imp.prog = Math.round(feitas * 100 / Math.max(1, tot)); imp.msg = 'Lendo as plantas… ' + imp.prog + '%'; drawOcr(); }); }); })(j);
+      });
+      return r;
+    }).then(function () {
+      if (!vivo()) return null;
+      var bl = acharBlocos(grade); if (!bl.length) return null;
+      return wPor.setParameters({ tessedit_char_whitelist: '0123456789,.-' }).then(function () { return conferirBlocosImg(bl, G, wEng, wPor, vivo); }).then(function () { return bl; });
+    }).then(function (bl) { if (wEng) wEng.terminate(); return bl; }, function (e) { if (wEng) wEng.terminate(); throw e; });
+  });
+}
 function recorte(src, r) {
   var k = Math.min(4, Math.max(1.5, 90 / r[3])), pad = 16, c = document.createElement('canvas');
   c.width = Math.round(r[2] * k) + pad * 2; c.height = Math.round(r[3] * k) + pad * 2;
@@ -1526,6 +1666,9 @@ function lerImagem(file) {
     imp.msg = 'Baixando o leitor (só na primeira vez)…'; drawOcr();
     return T.createWorker('por', 1);
   }).then(function (w) { worker = w; return carregarImg(file); }).then(function (img) {
+    return tentarBlocosImg(img, worker, vivo).then(function (bl) {
+    if (bl) return { blocos: bl };
+    return worker.setParameters({ tessedit_char_whitelist: '' }).then(function () {
     var G = acharGrade(img);
     if (!G) {
       imp.msg = 'Lendo a imagem…'; imp.prog = 30; drawOcr();
@@ -1549,9 +1692,12 @@ function lerImagem(file) {
       });
       return cadeia.then(function () { return linhas.join('\n'); });
     });
+    });
+    });
   }).then(function (texto) {
     if (worker) worker.terminate();
     if (!vivo()) return;
+    if (texto && texto.blocos) { var urlImg = imp.img; iniciarBlocos(texto.blocos, 'Imagem ' + fmtD(today())); imp.img = urlImg; toast('Tabela lida! Confira os blocos antes de continuar.'); return; }
     imp.texto = String(texto || '').replace(/[ \t]+\n/g, '\n').trim();
     if (!imp.texto) { toast('Não consegui ler texto nessa imagem. Tente um print mais nítido ou cole o texto.'); imp.step = 'texto'; render(); return; }
     var m = metaTexto(imp.texto);
@@ -2189,7 +2335,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 44;
+var APP_VERSAO = 45;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
