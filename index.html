@@ -101,6 +101,9 @@
   .bltab input.fx{background:#fef3c7;border-color:#f59e0b;color:#92400e}
   .bltab .ruim{color:var(--red);font-weight:800}
   .bltab .ruim small{color:var(--red)}
+  .segper button{font-size:12.5px;padding-left:4px;padding-right:4px;letter-spacing:0}
+  .segper button[data-v=pers]{flex:1.9}
+  #per-de,#per-ate{min-width:0;width:100%;font-size:15px;padding:9px 8px}
   .perrep{display:flex;flex-wrap:wrap;gap:6px}
   .perrep button{flex:1 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 12px;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
   .perrep button.on{background:var(--g);border-color:var(--g);color:#fff}
@@ -421,13 +424,13 @@ function empOpts(sel, primeira) { return (primeira ? '<option value="">' + esc(p
 /* quanto cada colaborador tem a receber numa empresa (nunca passa do saldo geral dele).
    Com período (ini): produção, plantas e pagos só do período; "a pagar" é a parte ainda não paga
    da produção do período (os pagamentos quitam primeiro a produção mais antiga). */
-function empResumo(emp, ini) {
+function empResumo(emp, ini, fim) {
   var PL = pagoPorLanc(), m = {}, tot = { prod: 0, pagar: 0, qtd: 0, pago: 0, mes: 0 }, mes = today().slice(0, 7);
   var get = function (cid) { return m[cid] || (m[cid] = { c: colabById(cid), prodAll: 0, pagoAll: 0, faltaAll: 0, faltaIni: 0, prod: 0, qtd: 0, pago: 0, nPag: 0, ultPag: '', por: {} }); };
   DB.lanc.forEach(function (l) {
     if ((l.emp || '') !== emp) return;
     var x = get(l.c), fl = Math.max(0, l.total - (PL[l.id] || 0)); x.prodAll += l.total; x.faltaAll += fl; if (l.data.slice(0, 7) === mes) tot.mes += l.total;
-    if (ini && l.data < ini) return;
+    if ((ini && l.data < ini) || (fim && l.data > fim)) return;
     x.faltaIni += fl;
     x.prod += l.total; x.qtd += l.qtd;
     var f = x.por[l.serv || 'Sem função'] || (x.por[l.serv || 'Sem função'] = { qtd: 0, total: 0 }); f.qtd += l.qtd; f.total += l.total;
@@ -435,12 +438,12 @@ function empResumo(emp, ini) {
   DB.pag.forEach(function (p) {
     if ((p.emp || '') !== emp) return;
     var x = get(p.c);
-    if (ini && p.data < ini) return;
+    if ((ini && p.data < ini) || (fim && p.data > fim)) return;
     x.pago += p.valor; x.nPag++; if (p.data > x.ultPag) x.ultPag = p.data;
   });
   var list = Object.keys(m).map(function (k) {
     var x = m[k];
-    x.pagarAll = x.faltaAll; x.pagoAll = x.prodAll - x.faltaAll; x.pagar = ini ? x.faltaIni : x.faltaAll;
+    x.pagarAll = x.faltaAll; x.pagoAll = x.prodAll - x.faltaAll; x.pagar = (ini || fim) ? x.faltaIni : x.faltaAll;
     tot.prod += x.prod; tot.qtd += x.qtd; tot.pagar += x.pagar; tot.pago += x.pago; return x;
   }).filter(function (x) { return x.c; });
   list.sort(function (a, b) { return b.pagar - a.pagar || a.c.nome.localeCompare(b.c.nome, 'pt-BR'); });
@@ -493,24 +496,24 @@ function qp(k) { var m = (location.hash.split('?')[1] || '').match(new RegExp('(
 /* ================= telas ================= */
 function vHome() {
   setTop('Gestão Renascer');
-  var per = EMPV.per || '7', ini = iniPeriodo(per);
-  var nomePer = { '7': 'nos últimos 7 dias', '15': 'nos últimos 15 dias', mes: 'neste mês', tudo: '' }[per];
+  var per = EMPV.per || '7', ini = iniPeriodo(per), fim = fimPeriodo(per);
+  var nomePer = nomePeriodo(per, true);
   var S = saldos(), prod = 0, pago = 0, aPagar = 0, adiant = 0;
-  DB.lanc.forEach(function (l) { if (!ini || l.data >= ini) prod += l.total; });
-  DB.pag.forEach(function (p) { if (!ini || p.data >= ini) pago += p.valor; });
+  DB.lanc.forEach(function (l) { if ((!ini || l.data >= ini) && (!fim || l.data <= fim)) prod += l.total; });
+  DB.pag.forEach(function (p) { if ((!ini || p.data >= ini) && (!fim || p.data <= fim)) pago += p.valor; });
   DB.colabs.forEach(function (c) { var s = S[c.id]; if (s.sal > 0) aPagar += s.sal; else if (s.sal < 0) adiant += -s.sal; });
-  var modoPago = EMPV.modo === 'pago', E = htmlEmpresas(ini, modoPago), total = ini ? E.soma : aPagar;
-  var h = '<div class="seg" style="margin-bottom:12px">' + PERIODOS.map(function (p) { return '<button type="button" data-act="emp-per" data-v="' + p[0] + '"' + (per === p[0] ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div>';
+  var modoPago = EMPV.modo === 'pago', E = htmlEmpresas(ini, modoPago, fim), total = (ini || fim) ? E.soma : aPagar;
+  var h = htmlPeriodos(per);
   h += '<div class="seg chave" style="margin-bottom:14px"><button type="button" data-act="emp-modo" data-v="pagar"' + (!modoPago ? ' class="on"' : '') + '>A pagar · ' + brl(total) + '</button><button type="button" data-act="emp-modo" data-v="pago"' + (modoPago ? ' class="on azul"' : '') + '>Pago · ' + brl(pago) + '</button></div>';
   h += '<div class="grid"><div class="stat big' + (modoPago ? ' azul' : '') + '"><small>' + (modoPago ? 'Pago ' : 'A pagar ') + (nomePer ? nomePer + ' ' : '') + '· todas as empresas</small><b>' + brl(modoPago ? pago : total) + '</b></div></div>';
-  if (!modoPago && ini && aPagar > total + 1) h += '<div class="note warn" style="display:flex;gap:10px;align-items:center"><div style="flex:1">Além disso, há <b>' + brl(aPagar - total) + '</b> pendentes de antes desse período.</div><button class="btn sm" data-act="emp-per" data-v="tudo">Ver tudo</button></div>';
+  if (!modoPago && (ini || fim) && aPagar > total + 1) h += '<div class="note warn" style="display:flex;gap:10px;align-items:center"><div style="flex:1">Além disso, há <b>' + brl(aPagar - total) + '</b> pendentes ' + (fim ? 'fora' : 'de antes') + ' desse período.</div><button class="btn sm" data-act="emp-per" data-v="tudo">Ver tudo</button></div>';
   if (dbNote) h += '<div class="note err">' + esc(dbNote) + '</div>';
   if (DB.colabs.length) h += '<a class="btn pri block" href="#/semana" style="margin-bottom:6px">Fazer fechamento da semana</a>';
   if (adiant > 0) h += '<div class="note warn">Há ' + brl(adiant) + ' pagos a mais (adiantamentos). Eles não entram no total a pagar.</div>';
   if (!modoPago && !ini && Math.abs(E.soma - aPagar) > 1) h += '<div class="note warn">A soma das empresas (' + brl(E.soma) + ') não bate com o total porque há pagamentos registrados sem empresa.</div>';
   h += '<h2>Empresas</h2>' + E.html;
   h += '<div class="hint" style="margin:10px 4px">' + (modoPago ? 'O valor à direita (azul) é quanto já foi pago em cada empresa ' + (nomePer || 'desde o início') + '. Somando todas, dá o pago lá em cima.' : 'O valor à direita é quanto falta pagar pelo trabalho em cada empresa ' + (nomePer || 'desde o início') + '. Somando todas, dá o valor lá em cima.') + ' Toque numa empresa para ver os colaboradores, lançar produção e fazer o fechamento dela.</div>';
-  $('#app').innerHTML = h;
+  $("#app").innerHTML = h; ligarPeriodos();
 }
 function rowsColabs(list, q) {
   var k = norm(q), out = list.filter(function (x) { return !k || norm(x.c.nome).indexOf(k) >= 0; });
@@ -644,9 +647,9 @@ function seedEmps() {
   EMPS_INICIAIS.forEach(function (x) { if (!empById(x[0])) DB.emps.push({ id: x[0], nome: x[1] }); });
   save(); render();
 }
-function htmlEmpresas(ini, modoPago) {
-  var lista = empsOrd().map(function (e) { return { e: e, r: empResumo(e.id, ini) }; });
-  var sem = empResumo('', ini), h = '';
+function htmlEmpresas(ini, modoPago, fim) {
+  var lista = empsOrd().map(function (e) { return { e: e, r: empResumo(e.id, ini, fim) }; });
+  var sem = empResumo('', ini, fim), h = '';
   if (!lista.length) h += '<div class="card empty"><b>Nenhuma empresa cadastrada</b>Toque em “Nova empresa” ou recoloque as empresas padrão.<br><br><button class="btn pri" data-act="seed-emps">Adicionar FRUTIVITA, SUNVALLEY, EBFT, GRAND VALLE e LABRUNIER</button></div>';
   else if (EMPS_INICIAIS.some(function (x) { return !empById(x[0]) && !empByName(x[1]); })) h += '<button class="btn block" data-act="seed-emps" style="margin-bottom:12px">Recolocar empresas padrão que faltam</button>';
   lista.sort(function (a, b) { return (modoPago ? b.r.tot.pago - a.r.tot.pago : b.r.tot.pagar - a.r.tot.pagar) || a.e.nome.localeCompare(b.e.nome, 'pt-BR'); });
@@ -660,20 +663,32 @@ function htmlEmpresas(ini, modoPago) {
 }
 var EMPV = { per: '7', modo: 'pagar' };
 try { var _ev = JSON.parse(localStorage.getItem('empView') || 'null'); if (_ev) EMPV = _ev; } catch (x) {}
-var PERIODOS = [['7', '7 dias'], ['15', '15 dias'], ['mes', 'Mês'], ['tudo', 'Tudo']];
+var PERIODOS = [['7', '7 dias'], ['15', '15 dias'], ['mes', 'Mês'], ['tudo', 'Tudo'], ['pers', 'Personalizado']];
 function iniPeriodo(per) {
   if (per === '7') return addD(today(), -6);
   if (per === '15') return addD(today(), -14);
   if (per === 'mes') return today().slice(0, 8) + '01';
+  if (per === 'pers') { var pp = persDatas(); return pp.de; }
   return '';
+}
+function persDatas() { var de = EMPV.de || addD(today(), -6), ate = EMPV.ate || today(); if (de > ate) { var z = de; de = ate; ate = z; } return { de: de, ate: ate }; }
+function fimPeriodo(per) { return per === 'pers' ? persDatas().ate : ''; }
+function nomePeriodo(per, vazioTudo) { if (per === 'pers') { var pp = persDatas(); return pp.de === pp.ate ? 'em ' + fmtD(pp.de) : 'de ' + fmtDs(pp.de) + ' a ' + fmtDs(pp.ate); } return { '7': 'nos últimos 7 dias', '15': 'nos últimos 15 dias', mes: 'neste mês', tudo: vazioTudo ? '' : 'desde o início' }[per]; }
+function htmlPeriodos(per) {
+  var h = '<div class="seg segper" style="margin-bottom:' + (per === 'pers' ? '8' : '12') + 'px">' + PERIODOS.map(function (p) { return '<button type="button" data-act="emp-per" data-v="' + p[0] + '"' + (per === p[0] ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div>';
+  if (per === 'pers') { var pp = persDatas(); h += '<div class="card" style="display:flex;gap:10px;padding:10px 12px;margin-bottom:12px"><div style="flex:1"><label style="margin-top:0">De</label><input type="date" id="per-de" value="' + pp.de + '"></div><div style="flex:1"><label style="margin-top:0">Até</label><input type="date" id="per-ate" value="' + pp.ate + '"></div></div>'; }
+  return h;
+}
+function ligarPeriodos() {
+  ['per-de', 'per-ate'].forEach(function (k) { var el = $('#' + k); if (el) el.addEventListener('change', function () { if (!el.value) return; EMPV[k === 'per-de' ? 'de' : 'ate'] = el.value; try { localStorage.setItem('empView', JSON.stringify(EMPV)); } catch (x) {} var y = window.scrollY; render(); window.scrollTo(0, y); }); });
 }
 function vEmpresa(id) {
   var semEmp = id === 'sem-empresa', e = semEmp ? { id: '', nome: 'Sem empresa' } : empById(id);
   if (!e) { location.hash = '#/'; return; }
   setTop(e.nome, '#/');
-  var ini = iniPeriodo(EMPV.per), pago = EMPV.modo === 'pago', R = empResumo(e.id, ini);
-  var nomePer = { '7': 'nos últimos 7 dias', '15': 'nos últimos 15 dias', mes: 'neste mês', tudo: 'desde o início' }[EMPV.per];
-  var h = '<div class="seg" style="margin-bottom:10px">' + PERIODOS.map(function (p) { return '<button type="button" data-act="emp-per" data-v="' + p[0] + '"' + (EMPV.per === p[0] ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div>';
+  var ini = iniPeriodo(EMPV.per), fim = fimPeriodo(EMPV.per), pago = EMPV.modo === 'pago', R = empResumo(e.id, ini, fim);
+  var nomePer = nomePeriodo(EMPV.per, false);
+  var h = htmlPeriodos(EMPV.per);
   h += '<div class="seg chave" style="margin-bottom:14px"><button type="button" data-act="emp-modo" data-v="pagar"' + (!pago ? ' class="on"' : '') + '>A pagar · ' + brl(R.tot.pagar) + '</button><button type="button" data-act="emp-modo" data-v="pago"' + (pago ? ' class="on azul"' : '') + '>Pago · ' + brl(R.tot.pago) + '</button></div>';
   h += '<div class="grid"><div class="stat big' + (pago ? ' azul' : '') + '"><small>' + (pago ? 'Pago ' : 'A pagar ') + nomePer + '</small><b>' + brl(pago ? R.tot.pago : R.tot.pagar) + '</b></div>' +
     '<div class="stat"><small>Produzido</small><b>' + brl(R.tot.prod) + '</b></div><div class="stat"><small>Plantas</small><b>' + fmtQ(R.tot.qtd) + '</b></div></div>';
@@ -697,7 +712,7 @@ function vEmpresa(id) {
     todos.forEach(function (c) {
       var x = porId[c.id], tem = x && (x.prod > 0 || x.pagar > 0);
       var det = tem ? Object.keys(x.por).map(function (f) { return esc(f) + ': ' + fmtQ(x.por[f].qtd) + ' pl. · ' + brl(x.por[f].total); }).join('<br>') : 'Sem produção ' + nomePer;
-      if (tem && ini && x.pagarAll > x.pagar) det += (det ? '<br>' : '') + 'Pendente de antes: ' + brl(x.pagarAll - x.pagar);
+      if (tem && (ini || fim) && x.pagarAll > x.pagar) det += (det ? '<br>' : '') + (fim ? 'Pendente fora do período: ' : 'Pendente de antes: ') + brl(x.pagarAll - x.pagar);
       var pagoTudo = x && x.prodAll > 0 && x.pagarAll <= 0, parcial = x && x.pagoAll > 0 && x.pagarAll > 0;
       var val = x && x.pagar > 0 ? '<div style="text-align:right"><div class="v neg">' + brl(x.pagar) + '</div><div style="font-size:10.5px;font-weight:800;color:var(--red);text-transform:uppercase;letter-spacing:.03em">falta pagar</div>' + (parcial ? '<div style="font-size:11px;font-weight:800;color:#3b82f6;margin-top:2px">parcial · pago ' + brl(x.pagoAll) + '</div>' : '') + '</div>' : (pagoTudo ? '<span class="selo-pago">✓ Pago</span>' : '<div class="v muted">—</div>');
       if (semEmp) h += '<a class="row" data-nome="' + esc(norm(c.nome)) + '" href="#/colab/' + esc(c.id) + '" style="align-items:flex-start"><div class="av">' + esc(initials(c.nome)) + '</div><div class="t"><b>' + esc(c.nome) + '</b><small>' + det + '</small></div>' + val + '</a>';
@@ -707,7 +722,7 @@ function vEmpresa(id) {
     if (!semEmp) h += '<button class="btn block" data-act="new-colab-emp" data-emp="' + esc(e.id) + '" style="margin-top:4px">＋ Novo colaborador</button>';
   }
   if (!semEmp) h += '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn sm" data-act="rename-emp" data-id="' + esc(e.id) + '">Renomear</button><button class="btn sm red" data-act="del-emp" data-id="' + esc(e.id) + '">Excluir empresa</button></div>';
-  $('#app').innerHTML = h;
+  $("#app").innerHTML = h; ligarPeriodos();
   var qe = $('#qe'); if (qe) qe.addEventListener('input', function () { var k = norm(qe.value); document.querySelectorAll('#lste .row').forEach(function (r) { r.style.display = !k || r.getAttribute('data-nome').indexOf(k) >= 0 ? '' : 'none'; }); });
 }
 function ultimoVu(emp, serv) { var v = null, d = ''; DB.lanc.forEach(function (l) { if (l.emp === emp && l.serv === serv && l.data >= d) { d = l.data; v = l.vu; } }); return v; }
@@ -2344,7 +2359,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 48;
+var APP_VERSAO = 49;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
