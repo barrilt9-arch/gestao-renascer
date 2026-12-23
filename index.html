@@ -1572,6 +1572,12 @@ function lerCel(worker, src, box, alvo, th) {
   if (c === '-') return Promise.resolve('-');
   return worker.recognize(c).then(function (r) { return String(r && r.data && r.data.text || '').replace(/\s+/g, ' ').trim(); });
 }
+function lerNumCel(w, src, box, temNome) {
+  var c0 = recorteJusto(src, box, 48, 180); if (c0 === null) return Promise.resolve(''); if (c0 === '-') return Promise.resolve('-');
+  var tent = [[48, 180], [48, 0], [64, 180], [34, 180]], i = 0;
+  var prox = function () { if (i >= tent.length) return Promise.resolve(''); var t = tent[i++]; return lerCel(w, src, box, t[0], t[1]).then(function (tx) { var v = numOcr(tx, temNome); return /\d/.test(v) ? v : prox(); }); };
+  return prox();
+}
 function numOcr(t, linhaComNome) {
   t = String(t || '').replace(/[^0-9,.\-]/g, '');
   if (!/\d/.test(t)) return t.indexOf('-') >= 0 ? '-' : '';
@@ -1637,7 +1643,7 @@ function tentarBlocosImg(img, wPor, vivo) {
       g.forEach(function (lin, i) { if (!heads[i]) tot += lin.length - 1; });
       g.forEach(function (lin, i) {
         if (heads[i]) return; var temNome = /[A-Za-zÀ-ÿ]{2}/.test(nomes[i] || '');
-        for (var j = 1; j < lin.length; j++) (function (j) { r = r.then(function () { if (!vivo()) return; return lerCel(wEng, src, lin[j], 48, 180).then(function (t) { grade[i][j] = numOcr(t, temNome); feitas++; imp.prog = Math.round(feitas * 100 / Math.max(1, tot)); imp.msg = 'Lendo as plantas… ' + imp.prog + '%'; drawOcr(); }); }); })(j);
+        for (var j = 1; j < lin.length; j++) (function (j) { r = r.then(function () { if (!vivo()) return; return lerNumCel(wEng, src, lin[j], temNome).then(function (t) { grade[i][j] = t; feitas++; imp.prog = Math.round(feitas * 100 / Math.max(1, tot)); imp.msg = 'Lendo as plantas… ' + imp.prog + '%'; drawOcr(); }); }); })(j);
       });
       return r;
     }).then(function () {
@@ -2335,7 +2341,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 45;
+var APP_VERSAO = 46;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
