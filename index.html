@@ -1591,7 +1591,9 @@ function candidatosNum(v) {
   var s = String(v), out = [];
   for (var i = 0; i < s.length; i++) (TROCA_DIG[s[i]] || '').split('').forEach(function (r) { var n = parseFloat(s.slice(0, i) + r + s.slice(i + 1)); if (!isNaN(n)) out.push(n); });
   if (v % 1 === 0 && v >= 100 && /5$/.test(s)) out.push(v / 10);
-  return out;
+  for (var p = 0; p <= s.length; p++) for (var d = 0; d <= 9; d++) { var ins = parseFloat(s.slice(0, p) + d + s.slice(p)); if (!isNaN(ins) && ins < 400) out.push(ins); }
+  if (s.length > 1) for (var q = 0; q < s.length; q++) { var del = parseFloat(s.slice(0, q) + s.slice(q + 1)); if (!isNaN(del) && del > 0) out.push(del); }
+  return out.filter(function (x, i, arr) { return x !== v && arr.indexOf(x) === i; });
 }
 function conferirBlocosImg(bl, G, wEng, wPor, vivo) {
   var cadeia = Promise.resolve();
@@ -2341,7 +2343,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 46;
+var APP_VERSAO = 47;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
