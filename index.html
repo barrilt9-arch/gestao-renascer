@@ -1125,7 +1125,7 @@ function vSemana(dIn) {
   var atual = weekEnd(today()), fim = dIn && /^\d{4}-\d{2}-\d{2}$/.test(dIn) ? weekEnd(dIn) : atual;
   if (fEmp && !empById(fEmp)) fEmp = '';
   SEM = semana(fim, fEmp);
-  if (!fsel || fsel.fim !== fim || fsel.emp !== fEmp) { fsel = { fim: fim, emp: fEmp, ids: {} }; SEM.list.forEach(function (x) { if (x.pagar > 0) fsel.ids[x.c.id] = true; }); }
+  if (!fsel || fsel.fim !== fim || fsel.emp !== fEmp) { fsel = { fim: fim, emp: fEmp, ids: {} }; }
   var fs = (DB.fech || []).filter(function (f) { return f.fim === fim && (f.emp || '') === fEmp; });
   var h = '<div class="card" style="padding:12px 14px"><label style="margin-top:0">Empresa</label><select id="femp">' + empOpts(fEmp, 'Todas as empresas') + '</select></div>';
   h += '<div class="card" style="display:flex;align-items:center;gap:10px;padding:12px"><a class="btn sm" href="#/semana/' + addD(fim, -7) + '" aria-label="Semana anterior">‹</a>' +
@@ -1135,7 +1135,7 @@ function vSemana(dIn) {
   fs.forEach(function (f) { h += '<div class="note ok" style="display:flex;gap:10px;align-items:center"><div style="flex:1">✓ Fechamento pago em <b>' + fmtD(f.data) + '</b> · ' + f.n + (f.n > 1 ? ' colaboradores' : ' colaborador') + ' · ' + brl(f.total) + '</div><button class="btn sm red" data-act="fech-undo" data-id="' + esc(f.id) + '">Desfazer</button></div>'; });
   if (!SEM.list.length) h += '<div class="card empty"><b>Nada a pagar nesta semana</b>Nenhuma produção lançada até ' + fmtD(fim) + ' com valor pendente.</div>';
   else {
-    h += '<h2>Quem recebe</h2>';
+    h += '<div style="display:flex;align-items:center;justify-content:space-between"><h2>Quem recebe</h2>' + (SEM.list.some(function (x) { return x.pagar > 0; }) ? '<button type="button" class="btn sm" data-act="fs-todos">' + (fechSel().length ? 'Desmarcar todos' : 'Marcar todos') + '</button>' : '') + '</div>';
     SEM.list.forEach(function (x) {
       var det = Object.keys(x.por).map(function (s) { return esc(s || 'Sem função') + ' ' + brl(x.por[s]); }).join(' · ') || 'Sem produção na semana';
       if (x.ant > 0) det += ' · + ' + brl(x.ant) + ' de semanas anteriores';
@@ -1145,7 +1145,7 @@ function vSemana(dIn) {
     if (SEM.tot.pagar > 0) h += '<div class="card"><label style="margin-top:0">Data do pagamento</label><input type="date" id="fdt" value="' + today() + '"><div class="hint">Cada colaborador marcado recebe um pagamento com a observação “Fechamento ' + fmtDs(SEM.ini) + ' a ' + fmtDs(fim) + '”. O valor já inclui o que ficou pendente de semanas anteriores.</div><button class="btn pri block" id="fgo" data-act="fech-pay" style="margin-top:14px"></button></div>';
   }
   $('#app').innerHTML = h;
-  document.querySelectorAll('[data-fs]').forEach(function (c) { c.addEventListener('change', function () { fsel.ids[c.getAttribute('data-fs')] = c.checked; fechBtn(); }); });
+  document.querySelectorAll('[data-fs]').forEach(function (c) { c.addEventListener('change', function () { fsel.ids[c.getAttribute('data-fs')] = c.checked; fechBtn(); var bt = document.querySelector('[data-act=fs-todos]'); if (bt) bt.textContent = fechSel().length ? 'Desmarcar todos' : 'Marcar todos'; }); });
   $('#femp').addEventListener('change', function (e) { fEmp = e.target.value; fsel = null; vSemana(dIn); });
   fechBtn();
 }
@@ -2090,6 +2090,7 @@ document.addEventListener('click', function (e) {
   else if (act === 'rel-ir') { var pi = addD(segDe(today()), -7); REL.mes = pi.slice(0, 7); REL.sem = semanasDoMes(REL.mes).map(function (w) { return w.ini; }).indexOf(pi); var y3 = window.scrollY; vRelatorios(); window.scrollTo(0, y3); }
   else if (act === 'emp-lanc') abrirFichaProd(id, a.getAttribute('data-emp'));
   else if (act === 'new-colab-emp') modal('<h3>Novo colaborador</h3><div class="muted">Empresa: ' + esc(empNome(a.getAttribute('data-emp'))) + '</div><form data-form="new-colab-emp" data-emp="' + esc(a.getAttribute('data-emp')) + '" autocomplete="off"><label>Nome</label><input name="nome" required><div class="actions"><button type="button" class="btn" data-act="mclose">Cancelar</button><button class="btn pri" type="submit">Salvar e lançar</button></div></form>');
+  else if (act === 'fs-todos') { var marcar = !fechSel().length; fsel.ids = {}; if (marcar) SEM.list.forEach(function (x) { if (x.pagar > 0) fsel.ids[x.c.id] = true; }); var yf = window.scrollY; render(); window.scrollTo(0, yf); }
   else if (act === 'emp-fech') { fEmp = id; fsel = null; location.hash = '#/semana'; }
   else if (act === 'del-l') ask('Apagar este lançamento?', 'Apagar', true).then(function (ok) { if (!ok) return; DB.lanc = DB.lanc.filter(function (x) { return x.id !== id; }); save(); render(); toast('Lançamento apagado'); });
   else if (act === 'del-p') ask('Apagar este pagamento? O valor volta a ficar como “a receber”.', 'Apagar', true).then(function (ok) { if (!ok) return; DB.pag = DB.pag.filter(function (x) { return x.id !== id; }); save(); render(); toast('Pagamento apagado'); });
@@ -2343,7 +2344,7 @@ function boot() {
   });
 }
 boot();
-var APP_VERSAO = 47;
+var APP_VERSAO = 48;
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   var hadCtl = !!navigator.serviceWorker.controller, recarregou = false;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !recarregou) { recarregou = true; location.reload(); } });
